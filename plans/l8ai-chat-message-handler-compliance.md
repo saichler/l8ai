@@ -46,6 +46,9 @@ Progress (2026-11-28):
   instances of one process share a pod name and would all reclaim what an earlier run left.
 - Phase 5.6 done: every `_test.go` outside `go/tests/` is deleted (7 files); `find` returns nothing. The whole
   suite (26 tests: 12 agent, 8 chat, 6 rebalance) passes together in about 6.5 minutes.
+- Phase 6 done: the runbook (`docs/l8agent-to-l8ai-runbook.md` §6) describes the message store (latest 50 per owned
+  conversation, older reads from chat-orm, 24h idle eviction and reload, write-behind, reads by conversation, push
+  to the latest page only); `plans/l8ai-chat-and-agent.md` §4.3/§5.3/§5.4 carry superseded notes pointing here.
 - Old cases not reproduced end to end (5.5 mapping): `masker_test` "unknown model is not masked" and "IsMasked reads
   the annotation" (covered by the annotated-field test: unannotated fields, including one that looks sensitive,
   stay as they are); `files_test` file-name and MIME cases beyond the one exported name checked; `endpoints_test`

@@ -142,6 +142,8 @@ Reads need an answer, so they are the one place where the router waits. The wait
 Each chat instance scopes fan-out reads to the requester: it calls `Security().UserInfo(aaaId)` with `msg.AAAId()` from `GetMessage` (F6) and returns only rows where that user is a member.
 
 ### 4.3 Chat instances
+> **Superseded in part** by `plans/l8ai-chat-message-handler-compliance.md` (2026-11-28): the message ring and its eviction below. Each owned conversation keeps a window of its latest `RingSize` (50) messages, loaded before the instance takes the conversation over, never on a post; older messages are read from chat-orm. A window idle for `RingEviction` (24h) is dropped and reloaded on the next read. Instances also rebalance (runbook §6).
+
 - In-memory only (no `SetStore`). Each process hosts `ChatShMsg` (messages) and `ChatShCnv` (conversation headers), and each service has its own `Cache`, which the websocket registrations need.
 - **Identity:** the services implement `IServiceMessageHandler` (F6). `Security().UserInfo(aaaId)` returns `(userId, fullName)`. The result is cached per aaaId for 30 s. It is used to stamp `senderId`, to check membership, and to scope reads. An error (unknown or expired aaaId) rejects the request.
 - **Each conversation has exactly one owner instance, which is its single writer.** The owner dedupes by `messageId`, assigns a monotonically increasing `seq` and keeps a ring buffer of the latest K messages (default 50). No cross-instance locks are needed.
@@ -259,11 +261,15 @@ message ChatAgentTurn  { string turn_id=1; string conversation_id=2; string requ
 5. **Acknowledgement:** the sender's browser sees its own message come back on the websocket carrying its `seq`, and marks it *sent*. If no push arrives within 10 s, the browser resends with the **same** `messageId`. The owner dedupes, so this is safe. That is how a message lost to a dying instance gets delivered.
 
 ### 5.3 Paging (R5)
+> **Superseded in part** by `plans/l8ai-chat-message-handler-compliance.md` (2026-11-28): reads are `sort-by seq descending limit N page P`, page 0 being the latest page, each page returned oldest first. A page beyond the window is read from chat-orm and merged with the window. Only a read of the latest page subscribes to live pushes.
+
 - **First load:** `select * from ChatMessage where conversationId=X sort-by seq descending limit 10 page 0 register`.
 - **Older:** `... where conversationId=X and seq<{oldestLoaded} sort-by seq descending limit 10 page 0` (always page 0, framework gotcha).
 - The router sends both to the owner. The owner serves from the ring if it covers the range. Otherwise it falls through to `ChatMsgDb`.
 
 ### 5.4 Persistence and failure window
+> **Superseded in part** by `plans/l8ai-chat-message-handler-compliance.md` (2026-11-28): the memory guard at 80% of the container limit is removed. Memory is bounded by the per-conversation window (`RingSize`, 50) and the 24h idle eviction (`RingEviction`).
+
 - **Write-behind (accepted, Q2):** the aggregator flushes every 1 s or every 50 items. Header writes for the same conversation are coalesced, so a burst of read-position updates becomes one write.
 - **Planned restarts lose nothing:** graceful shutdown (§4.3) flushes before release. `terminationGracePeriodSeconds: 30`.
 - **Hard crashes** are the only case that can lose up to about one second of unflushed messages. Causes: OOM kill when the memory limit is exceeded, node or VM failure, kernel/kubelet eviction under node pressure, or an unrecovered Go panic.

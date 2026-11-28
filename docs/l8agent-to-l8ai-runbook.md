@@ -176,6 +176,14 @@ Ownership after a restart or crash:
 - The router never reads chat-orm. A new leader, and every instance that joins, is asked which conversations it holds (`select * from ChatConvIndex` on `ChatShCnv`, router only), and the index points at that instance.
 - An owning instance that is missing gets `ChatConfig.LostGrace` (default 15s) to come back. Only then are its conversations moved to other instances (e.g. its node is gone); the new owner loads them from chat-orm and records itself as `ownerPod`. With no instance up, the router waits and retries.
 
+Messages on the owning instance (`ChatShMsg`):
+- A message is immutable and ordered by its `seq`, which the owner assigns when it is posted (one past the header's `lastSeq`). Messages are append-only: PUT, PATCH and DELETE are rejected, and a resend of a known `messageId` is a no-op. Only the router may call `ChatShMsg`.
+- Memory is bounded per conversation: the owner keeps a window of the latest `RingSize` (50) messages. Older messages are read from chat-orm, and a page that spans both is merged. The window is loaded before the instance takes a conversation over (start, lost instance, rebalance), so a post never reads chat-orm.
+- A window unused for `RingEviction` (24h, no agent turn running) is dropped. The header stays, and the next read loads the window again from chat-orm.
+- Writes reach chat-orm through the write-behind (every `FlushInterval`, 1s, or every `FlushMaxItems`, 50, writes), which is flushed on SIGTERM.
+- Reads are by conversation: `select * from ChatMessage where conversationId=X sort-by seq descending limit N page P`. Page 0 is the latest page, and each page comes back oldest first, ready to display. `seq<` and `seq>` narrow the read (older history, catch-up).
+- Live push: a read with `register` subscribes the session to the conversation. A new message (the full record) is pushed only to the sessions whose registering read was the latest page (page 0, no `seq<`).
+
 Rebalancing (e.g. after adding chat replicas to relieve loaded ones):
 - Stress is relative to the other chat instances, never to a limit (the framework is platform agnostic). The router leader samples each chat instance's reported memory and CPU (its health) every `RebalanceSampleEvery` (30s) and decides every `RebalanceEvery` (2m).
 - It moves conversations only when, in each of the last `RebalanceSamples` (5) samples, the highest instance is at least `RebalanceRatio` (2x) the lowest one **and** at least the noise floor apart (`RebalanceMemFloor` 500MB, `RebalanceCpuFloor` 10 CPU points), on memory or on CPU. Uneven conversation counts alone never move anything.
