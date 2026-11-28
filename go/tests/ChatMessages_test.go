@@ -47,7 +47,12 @@ func TestMain(m *testing.M) {
 	cfg.RingSize = testRingSize
 	cfg.NotifRetain = testNotifRetain
 	cfg.RingEviction = testRingEvict
+	// Rebalance: decide at every monitor tick, move conversations idle 1s.
+	cfg.RebalanceEvery = time.Second
+	cfg.RebalanceSampleEvery = time.Second
+	cfg.RebalanceIdle = time.Second
 	env = startChatEnv(cfg)
+	env.startMoreChats(cfg)
 	env.startAgent(cfg)
 	sessionOp = env.login("operator", "Oper123!")
 	sessionOp2 = env.login("operator2", "Oper123!")

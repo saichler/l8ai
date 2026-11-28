@@ -30,13 +30,27 @@ Progress (2026-11-28):
 - Phase 5.4 unblocked: l8secure `probler.json` has a `local` LLM provider and profile (`http://127.0.0.1:19080/v1`,
   l8secure commit `a28e1f0`) for the tests' scripted stub LLM; the plugin was rebuilt and the local security store
   (`/data/.probler`, seeded only when empty) moved aside so it reseeds.
-- Phase 5.4 done: 15 end-to-end agent tests in `go/tests/Agent_test.go` pass (replies, create_file, attachments,
+- Phase 5.4 done: 12 end-to-end agent tests in `go/tests/Agent_test.go` pass (replies, create_file, attachments,
   free-text and field masking, aggregates, CSV export, LLM endpoint fallback, the @web gate), with a scripted stub
   LLM, a FileStore and a test model `TestEmployee` (`proto/testtypes.proto` → `go/types/l8aitest`, served from
   memory). **Bug found and fixed:** aggregates of masked fields reached the LLM in clear — l8ql names aggregate
   results `sumAge`, the masker only read `sum(age)`; `masking/masker.go` now reads both. Not testable end to end
   (decided at activation or not observable through the API): an LLM provider without a fallback, a rejected
   fallback configuration, a running turn keeping its window from eviction.
+- Phase 5.3 done: 6 end-to-end rebalance tests in `go/tests/Rebalance_test.go` pass with five chat instances, the
+  router's samples fed by rewriting the instances' health records on the router's node (one process: their real
+  stats are equal): below the noise floor, balanced, imbalance shorter than the sample window (no moves); one heavy
+  instance (its exact share moves, never its active conversation; a moved conversation keeps its history and seq,
+  takes new messages, and its subscriber still gets pushes — takeover and release), new replicas (each loaded
+  instance its share, only to the light ones), CPU alone. `TestMain` resets the chat database first: the chat
+  instances of one process share a pod name and would all reclaim what an earlier run left.
+- Phase 5.6 done: every `_test.go` outside `go/tests/` is deleted (7 files); `find` returns nothing. The whole
+  suite (26 tests: 12 agent, 8 chat, 6 rebalance) passes together in about 6.5 minutes.
+- Old cases not reproduced end to end (5.5 mapping): `masker_test` "unknown model is not masked" and "IsMasked reads
+  the annotation" (covered by the annotated-field test: unannotated fields, including one that looks sensitive,
+  stay as they are); `files_test` file-name and MIME cases beyond the one exported name checked; `endpoints_test`
+  "without a fallback" and "rejects bad input" (decided at activation, only in the log); `rebalance_test` batch cap
+  of 50 (needs more than 78 conversations on one instance).
 
 ## 1. Context
 
