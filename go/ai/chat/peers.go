@@ -32,7 +32,7 @@ import (
 // Display names are filled for Tanto and groups only; the UI resolves users.
 func (this *Instance) peers(userId string, limit int) ifs.IElements {
 	rows := make(map[string]*l8ai.ChatPeer)
-	for _, c := range this.owned() {
+	for _, c := range this.ownedBy(userId) {
 		c.mtx.Lock()
 		mine := c.member(userId)
 		if mine == nil {

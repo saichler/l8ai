@@ -28,18 +28,25 @@ import (
 func Participants(res ifs.IResources, serviceName string) map[string]bool {
 	result := make(map[string]bool)
 	for uuid, hp := range health.All(res) {
-		if hp == nil || hp.Status != l8health.L8HealthState_Up || hp.Services == nil || hp.Services.ServiceToAreas == nil {
-			continue
-		}
-		areas, ok := hp.Services.ServiceToAreas[serviceName]
-		if ok && areas != nil && areas.Areas[int32(ServiceArea)] {
+		if runsService(hp, serviceName) {
 			result[uuid] = true
 		}
 	}
 	return result
 }
 
-// IsParticipant reports whether a node runs an l8ai service.
+// IsParticipant reports whether a node runs an l8ai service. It is called for
+// every message, so it reads only that node's health record: reading all of
+// them, as Participants does, copies every node's record each time.
 func IsParticipant(res ifs.IResources, serviceName, uuid string) bool {
-	return uuid != "" && Participants(res, serviceName)[uuid]
+	return uuid != "" && runsService(health.HealthOf(uuid, res), serviceName)
+}
+
+// runsService reports whether a node's health record is up and lists the service.
+func runsService(hp *l8health.L8Health, serviceName string) bool {
+	if hp == nil || hp.Status != l8health.L8HealthState_Up || hp.Services == nil || hp.Services.ServiceToAreas == nil {
+		return false
+	}
+	areas, ok := hp.Services.ServiceToAreas[serviceName]
+	return ok && areas != nil && areas.Areas[int32(ServiceArea)]
 }

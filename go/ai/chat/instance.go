@@ -28,7 +28,6 @@ import (
 	"github.com/saichler/l8services/go/services/base"
 	"github.com/saichler/l8types/go/ifs"
 	"github.com/saichler/l8types/go/types/l8notify"
-	"github.com/saichler/l8utils/go/utils/cache"
 )
 
 // Instance is one chat instance process. The three services share it.
@@ -40,9 +39,10 @@ type Instance struct {
 	mtx   sync.RWMutex
 	convs map[string]*conversation // owned conversations by ID
 
-	// cnvCache holds every owned header, carries the browsers' live
-	// registrations on headers and produces their push notifications.
-	cnvCache *cache.Cache
+	// conversations is the header store: the published header of every owned
+	// conversation, each user's conversations, and the browsers' live
+	// registrations on headers.
+	conversations *conversationStore
 
 	users  *aicommon.UserCache
 	writer *writeBehind
@@ -59,10 +59,8 @@ type Instance struct {
 }
 
 func newInstance(cfg *aicommon.ChatConfig, vnic ifs.IVNic) *Instance {
-	r := vnic.Resources()
 	this := &Instance{cfg: cfg, vnic: vnic, pod: podName(), convs: make(map[string]*conversation)}
-	this.cnvCache = cache.NewCache(&l8ai.ChatConversation{}, nil, nil, r)
-	this.cnvCache.SetNotificationsFor(aicommon.ChatConvService, aicommon.ServiceArea)
+	this.conversations = newConversationStore(this)
 	this.users = aicommon.NewUserCache(cfg.UserInfoCacheTTL)
 	this.writer = newWriteBehind(this)
 	this.messages = newMessageStore(this)
@@ -86,6 +84,21 @@ func (this *Instance) owned() []*conversation {
 	result := make([]*conversation, 0, len(this.convs))
 	for _, c := range this.convs {
 		result = append(result, c)
+	}
+	return result
+}
+
+// ownedBy returns the owned conversations the user is a member of. The caller
+// checks the membership again under c.mtx, as it can change meanwhile.
+func (this *Instance) ownedBy(userId string) []*conversation {
+	ids := this.conversations.idsOf(userId)
+	this.mtx.RLock()
+	defer this.mtx.RUnlock()
+	result := make([]*conversation, 0, len(ids))
+	for _, id := range ids {
+		if c := this.convs[id]; c != nil {
+			result = append(result, c)
+		}
 	}
 	return result
 }
@@ -126,25 +139,18 @@ func (this *Instance) takeOwnership(header *l8ai.ChatConversation) (bool, error)
 }
 
 // publishHeader advances the notification sequence, stores the header in the
-// header cache and pushes it to the registered browsers. Unless the header is
+// header store and pushes it to the registered browsers. Unless the header is
 // new, the change is also queued for chat-orm. The caller holds c.mtx.
 func (this *Instance) publishHeader(c *conversation, isNew bool) {
 	c.header.NotifSeq++
 	h := cloneConversation(c.header)
-	var cn *l8notify.L8NotificationSet
-	var err error
-	if isNew {
-		_, cn, err = this.cnvCache.Post(h, true)
-	} else {
-		_, cn, err = this.cnvCache.Put(h, true)
+	if !isNew {
 		this.writer.header(c.header.ConversationId)
 	}
-	if err != nil {
-		this.vnic.Resources().Logger().Error("chat: header ", c.header.ConversationId, ": ", err.Error())
-		return
-	}
 	c.retain(&notification{notifSeq: h.NotifSeq, header: h}, this.cfg.NotifRetain)
-	this.push(cn)
+	if err := this.conversations.publish(h); err != nil {
+		this.vnic.Resources().Logger().Error("chat: push of header ", c.header.ConversationId, ": ", err.Error())
+	}
 }
 
 // push sends a browser notification to the web servers, as BaseService does.

@@ -139,7 +139,7 @@ func (this *conversationsService) GetMessage(pb ifs.IElements, vnic ifs.IVNic, m
 		return object.NewError("chat: invalid conversation query")
 	}
 	if q.Register() == l8api.L8Register_L8_REGISTER_UNREGISTER {
-		this.inst.cnvCache.Fetch(0, 0, q)
+		this.inst.conversations.subs.unregister(q.AAAId(), q.RegisterId())
 		return object.New(nil, &l8web.L8Empty{})
 	}
 	// The router leader's ownership sync: the conversations this instance
@@ -158,13 +158,9 @@ func (this *conversationsService) GetMessage(pb ifs.IElements, vnic ifs.IVNic, m
 	if !this.inst.scopedToRequester(q, userId) {
 		return object.NewError("chat: a conversation query must select members.userId=<you> or a conversationId you belong to")
 	}
-	limit := int(q.Limit())
-	elems, metadata := this.inst.cnvCache.Fetch(int(q.Page())*limit, limit, q)
-	result := make([]interface{}, 0, len(elems))
-	for _, e := range elems {
-		if h, ok := e.(*l8ai.ChatConversation); ok && hasMember(h, userId) {
-			result = append(result, h)
-		}
+	result, metadata, err := this.inst.conversations.get(q, userId)
+	if err != nil {
+		return object.NewError(err.Error())
 	}
 	return object.NewQueryResult(result, metadata)
 }
@@ -394,13 +390,8 @@ func (this *Instance) updateGroupMembers(v *l8ai.ChatConversation, userId string
 // dropSubscriptions removes the live registrations that removed members hold
 // on the conversation's messages and header.
 func (this *Instance) dropSubscriptions(conversationId string, userIds []string) {
-	probeHeader := &l8ai.ChatConversation{ConversationId: conversationId}
 	this.messages.dropSubscribers(conversationId, userIds)
-	for _, sub := range this.cnvCache.Subscribers() {
-		if user, ok := this.users.Cached(sub.AAAId); ok && contains(userIds, user) && sub.Query.Match(probeHeader) {
-			this.cnvCache.UnregisterSubscription(sub.AAAId, sub.RegisterId)
-		}
-	}
+	this.conversations.subs.dropFor(conversationId, userIds)
 }
 
 func uniqueMembers(members []*l8ai.ChatMember) []string {

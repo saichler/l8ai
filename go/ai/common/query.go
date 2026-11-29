@@ -32,6 +32,33 @@ func CriteriaValue(q ifs.IQuery, field, op string) (string, bool) {
 	return expressionValue(q.Criteria(), strings.ToLower(field), op)
 }
 
+// RequiredValue returns the value of the query's "<field> = <value>" comparator
+// when every match must satisfy it: the WHERE clause has no "or".
+func RequiredValue(q ifs.IQuery, field string) (string, bool) {
+	if hasOr(q.Criteria()) {
+		return "", false
+	}
+	return CriteriaValue(q, field, "=")
+}
+
+func hasOr(expr ifs.IExpression) bool {
+	for ; !isNil(expr); expr = expr.Next() {
+		if isOr(expr.Operator()) || hasOr(expr.Child()) {
+			return true
+		}
+		for cond := expr.Condition(); !isNil(cond); cond = cond.Next() {
+			if isOr(cond.Operator()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isOr(operator string) bool {
+	return strings.ToLower(strings.TrimSpace(operator)) == "or"
+}
+
 func expressionValue(expr ifs.IExpression, field, op string) (string, bool) {
 	for !isNil(expr) {
 		for cond := expr.Condition(); !isNil(cond); cond = cond.Next() {

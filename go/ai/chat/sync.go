@@ -113,7 +113,7 @@ func (this *Instance) gapFill(conversationId, userId string, after, lastMsgSeq i
 // query selects and the requester belongs to, without data.
 func (this *Instance) latestOnly(q ifs.IQuery, userId string) ifs.IElements {
 	result := make([]*l8ai.ChatSync, 0)
-	for _, c := range this.owned() {
+	for _, c := range this.ownedBy(userId) {
 		c.mtx.Lock()
 		if c.isMember(userId) {
 			row := &l8ai.ChatSync{ConversationId: c.header.ConversationId, NotifSeq: c.header.NotifSeq}

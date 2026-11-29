@@ -107,7 +107,7 @@ func (this *Instance) release(count int, idle time.Duration) ifs.IElements {
 	for _, c := range taken {
 		c.mtx.Lock()
 		this.messages.dropConversation(c.header.ConversationId)
-		this.cnvCache.Delete(cloneConversation(c.header), false)
+		this.conversations.remove(c.header.ConversationId)
 		rows = append(rows, &l8ai.ChatConvIndex{ConversationId: c.header.ConversationId, OwnerUuid: local})
 		c.mtx.Unlock()
 	}
