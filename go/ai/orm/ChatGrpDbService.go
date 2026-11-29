@@ -29,5 +29,5 @@ func activateChatGrpDb(creds, dbname string, vnic ifs.IVNic) {
 	// NewOrmSLA puts every ORM service in the shared L8SG group, whose leader may
 	// be another project's ORM node; leader requests to chat-orm must reach it.
 	sla.SetServiceGroup(aicommon.ChatOrmGroup)
-	l8c.ActivateService(sla, creds, dbname, vnic)
+	l8c.ActivateServiceNoCache(sla, creds, dbname, vnic)
 }

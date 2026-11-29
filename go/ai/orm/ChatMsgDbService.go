@@ -26,8 +26,10 @@ func activateChatMsgDb(creds, dbname string, vnic ifs.IVNic) {
 	sla := l8c.NewOrmSLA(aicommon.ChatMsgDbService, aicommon.ServiceArea, "MessageId", newChatMsgDbCallback(),
 		&l8ai.ChatMessage{}, &l8ai.ChatMessageList{})
 	sla.SetReplicationCount(1)
+	// Messages are read by conversation; without the index each read scans the table.
+	sla.SetNonUniqueKeys("ConversationId")
 	// NewOrmSLA puts every ORM service in the shared L8SG group, whose leader may
 	// be another project's ORM node; leader requests to chat-orm must reach it.
 	sla.SetServiceGroup(aicommon.ChatOrmGroup)
-	l8c.ActivateService(sla, creds, dbname, vnic)
+	l8c.ActivateServiceNoCache(sla, creds, dbname, vnic)
 }
