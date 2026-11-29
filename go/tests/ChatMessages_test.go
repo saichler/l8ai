@@ -51,6 +51,7 @@ func TestMain(m *testing.M) {
 	cfg.RebalanceEvery = time.Second
 	cfg.RebalanceSampleEvery = time.Second
 	cfg.RebalanceIdle = time.Second
+	cfg.LostGrace = testLostGrace
 	env = startChatEnv(cfg)
 	env.startMoreChats(cfg)
 	env.startAgent(cfg)

@@ -16,11 +16,9 @@
 package tests
 
 import (
-	"database/sql"
-	"fmt"
+	"os"
 
 	"github.com/google/uuid"
-	_ "github.com/lib/pq"
 	"github.com/saichler/l8ai/go/ai/chat"
 	aicommon "github.com/saichler/l8ai/go/ai/common"
 	"github.com/saichler/l8ai/go/ai/orm"
@@ -57,7 +55,7 @@ func startChatEnv(cfg *aicommon.ChatConfig) *chatEnv {
 		client: topo.VnicByVnetNum(3, 1),
 	}
 	aicommon.RegisterTypes(env.client.Resources())
-	resetChatStore(env.orm)
+	usePodName()
 	orm.ActivateOrm(chatStoreCreds, chatStoreDb, env.orm)
 	users.ActivateUsers(cfg, env.users)
 	env.instance = chat.ActivateChat(cfg, env.chat)
@@ -66,23 +64,13 @@ func startChatEnv(cfg *aicommon.ChatConfig) *chatEnv {
 	return env
 }
 
-// resetChatStore empties the chat database, so a run starts with no
-// conversations: the chat instances of one test process share a pod name and
-// would all reclaim what an earlier run left. chat-orm creates its tables
-// again on activation.
-func resetChatStore(nic ifs.IVNic) {
-	_, user, pass, port, err := nic.Resources().Security().Credential(chatStoreCreds, chatStoreDb, nic.Resources())
-	if err != nil {
-		panic("chat store credentials: " + err.Error())
-	}
-	db, err := sql.Open("postgres", fmt.Sprintf("host=127.0.0.1 port=%s user=%s password=%s dbname=%s sslmode=disable",
-		port, user, pass, chatStoreDb))
-	if err != nil {
-		panic(err)
-	}
-	defer db.Close()
-	if _, err = db.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public;"); err != nil {
-		panic("reset the chat store: " + err.Error())
+// usePodName gives this run's chat instances a pod name of their own, as the
+// downward API does in Kubernetes (POD_NAME): an instance reclaims the
+// conversations chat-orm records for its pod, so a run must not share one
+// with the runs before it.
+func usePodName() {
+	if err := os.Setenv("POD_NAME", "l8ai-tests-"+uuid.NewString()[:8]); err != nil {
+		panic("set POD_NAME: " + err.Error())
 	}
 }
 
