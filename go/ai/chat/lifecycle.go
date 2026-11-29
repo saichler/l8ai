@@ -67,9 +67,10 @@ func (this *Instance) assignWorker() {
 		// pod it came from does not reclaim it when it comes back.
 		header.OwnerPod = this.pod
 		taken, err := this.takeOwnership(header)
-		if err != nil {
-			this.vnic.Resources().Logger().Error("chat: cannot take ownership of ", conversationId, ": ", err.Error())
-			continue
+		for err != nil && this.running.Load() {
+			this.vnic.Resources().Logger().Warning("chat: cannot take ownership of ", conversationId, ": ", err.Error(), ", retrying")
+			time.Sleep(reclaimRetryEvery)
+			taken, err = this.takeOwnership(header)
 		}
 		if taken {
 			this.writer.header(conversationId)
