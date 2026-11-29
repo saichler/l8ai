@@ -133,7 +133,7 @@ const (
 	DefaultRingEviction          = 24 * time.Hour   // idle time before a conversation's message window is evicted
 	DefaultFlushInterval         = time.Second      // write-behind flush to chat-orm
 	DefaultFlushMaxItems         = 50               // or flush as soon as this many writes are queued
-	DefaultMembersFlushInterval  = 5 * time.Minute  // members' read positions are written to chat-orm this long after they change
+	DefaultMembersFlushInterval  = 5 * time.Minute  // the full conversation, with its read positions, is PUT to chat-orm this long after they change
 	DefaultReadTimeoutSeconds    = 3                // bounded Request for fan-out reads
 	DefaultLostGrace             = 15 * time.Second // a chat instance missing this long has its conversations moved
 	DefaultUserInfoCacheTTL      = 30 * time.Second // per-aaaId UserInfo cache on chat instances

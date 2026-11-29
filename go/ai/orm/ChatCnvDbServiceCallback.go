@@ -51,9 +51,9 @@ func validateChatConversation(conv *l8ai.ChatConversation, action ifs.Action) er
 	if err := l8c.ValidateRequired(conv.CreatedBy, "CreatedBy"); err != nil {
 		return err
 	}
-	// A PUT without members updates the conversation only; the stored member
-	// rows stay as they are (the owner writes them separately, less often).
-	if action == ifs.POST && len(conv.Members) == 0 {
+	// POST and PUT carry the full conversation. An update without its members
+	// is a PATCH, which is not checked here.
+	if len(conv.Members) == 0 {
 		return errors.New("ChatConversation must have at least one member")
 	}
 	for _, member := range conv.Members {
