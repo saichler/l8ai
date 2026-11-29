@@ -247,7 +247,7 @@ func (this *Instance) createConversation(h *l8ai.ChatConversation, msg *ifs.Mess
 		return err
 	}
 	if taken {
-		this.writer.header(header.ConversationId)
+		this.writer.members(header.ConversationId)
 	}
 	return nil
 }
@@ -381,6 +381,7 @@ func (this *Instance) updateGroupMembers(v *l8ai.ChatConversation, userId string
 		if added || len(removed) > 0 {
 			c.header.Members = kept
 			this.publishHeader(c, false)
+			this.writer.members(c.header.ConversationId)
 		}
 		conversationId := c.header.ConversationId
 		c.mtx.Unlock()
