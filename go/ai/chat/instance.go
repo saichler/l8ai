@@ -78,6 +78,14 @@ func newInstance(cfg *aicommon.ChatConfig, vnic ifs.IVNic) *Instance {
 	return this
 }
 
+// readMessages reads messages from chat-orm with a GET to this instance's own
+// ChatMsgDb area. With no destination, the vnet sends it to the one provider of
+// that area: the chat-orm replica with the same number.
+func (this *Instance) readMessages(query string) ([]interface{}, error) {
+	resp := this.vnic.Request("", aicommon.ChatMsgDbService, this.msgArea, ifs.GET, query, this.cfg.ReadTimeoutSeconds)
+	return aicommon.ElementsOf(resp, aicommon.ChatMsgDbService)
+}
+
 // conversation returns an owned conversation, or nil.
 func (this *Instance) conversation(conversationId string) *conversation {
 	this.mtx.RLock()
