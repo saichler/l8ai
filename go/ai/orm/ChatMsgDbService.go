@@ -22,14 +22,20 @@ import (
 	"github.com/saichler/l8types/go/ifs"
 )
 
-func activateChatMsgDb(creds, dbname string, vnic ifs.IVNic) {
-	sla := l8c.NewOrmSLA(aicommon.ChatMsgDbService, aicommon.ServiceArea, "MessageId", newChatMsgDbCallback(),
+// activateChatMsgDb activates ChatMsgDb in the service area of this chat-orm
+// replica (aicommon.MessageArea): each replica saves only the messages of the
+// chat replica with the same number.
+func activateChatMsgDb(creds, login, dbname string, area byte, vnic ifs.IVNic) {
+	sla := l8c.NewOrmSLA(aicommon.ChatMsgDbService, area, "MessageId", newChatMsgDbCallback(),
 		&l8ai.ChatMessage{}, &l8ai.ChatMessageList{})
 	sla.SetReplicationCount(1)
 	// Messages are read by conversation; without the index each read scans the table.
 	sla.SetNonUniqueKeys("ConversationId")
-	// NewOrmSLA puts every ORM service in the shared L8SG group, whose leader may
-	// be another project's ORM node; leader requests to chat-orm must reach it.
-	sla.SetServiceGroup(aicommon.ChatOrmGroup)
-	l8c.ActivateServiceNoCache(sla, creds, dbname, vnic)
+	// No service group: a grouped service shares one leader and one set of
+	// participants across all its areas, so a save to this area would be
+	// committed on every chat-orm replica. Without a group, this replica is the
+	// only participant and the leader of its area. NewOrmSLA sets the shared
+	// L8SG group, so it is cleared here.
+	sla.SetServiceGroup("")
+	l8c.ActivateServiceNoCacheDb(sla, creds, login, dbname, vnic)
 }

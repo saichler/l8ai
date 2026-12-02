@@ -119,6 +119,15 @@ Each `main.go` only creates resources and the vnic and calls one `Activate`. Pro
 // chat-router
 router.ActivateRouter(nil, nic)              // github.com/saichler/l8ai/go/ai/router
 
+// chat and chat-orm are StatefulSets with the same replica count. Each pod
+// takes its replica number from its hostname before it connects, and stops
+// if there is none:
+//   replica, err := aicommon.HostReplica()   // .../go/ai/common
+//   res := CreateResources(aicommon.ReplicaAlias("chat", replica)) // "chat-orm" for chat-orm
+//   err = health.SetReplicaFromHostname(res) // l8bus .../overlay/health
+// Chat replica N saves and loads its messages in ChatMsgDb area N, on chat-orm
+// replica N only; a conversation that moves to another chat pod loses them.
+
 // chat (instances): flush on SIGTERM; a restarted pod reclaims its own conversations
 instance := chat.ActivateChat(nil, nic)       // .../go/ai/chat
 common.WaitForSignal(res)
@@ -127,10 +136,10 @@ instance.Shutdown()
 // chat-users
 users.ActivateUsers(nil, nic)                 // .../go/ai/users
 
-// chat-orm: start the pod's postgres from the system config's ChatStoreConfig
-// (/start-postgres.sh <name> <user> <pass> <port>), then
-chat := nic.Resources().SysConfig().ChatStoreConfig
-orm.ActivateOrm(chat.Type, chat.Name, nic)    // .../go/ai/orm
+// chat-orm: starts the pod's postgres with the replica's own database,
+// <ChatStoreConfig.Name>_<NN> (/start-postgres.sh <db> <user> <pass> <port>,
+// login found by ChatStoreConfig.Name), then activates the 4 services
+orm.StartReplica(nic)                         // .../go/ai/orm
 
 // chat-agent (Tanto)
 agent.CallRegisterModels(res, models.Register) // before the vnic starts

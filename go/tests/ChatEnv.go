@@ -17,6 +17,7 @@ package tests
 
 import (
 	"os"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/saichler/l8ai/go/ai/chat"
@@ -44,6 +45,11 @@ const (
 	chatStoreCreds = "postgres"
 	chatStoreDb    = "problerchat"
 	requestTimeout = 15
+	// testReplica is the replica number of the test chat-orm and of every test
+	// chat instance. In probler each chat replica saves its messages on the
+	// chat-orm replica with its own number; the tests have one chat-orm, so all
+	// the instances use its number and its ChatMsgDb area.
+	testReplica = byte(0)
 )
 
 func startChatEnv(cfg *aicommon.ChatConfig) *chatEnv {
@@ -56,12 +62,20 @@ func startChatEnv(cfg *aicommon.ChatConfig) *chatEnv {
 	}
 	aicommon.RegisterTypes(env.client.Resources())
 	usePodName()
-	orm.ActivateOrm(chatStoreCreds, chatStoreDb, env.orm)
+	orm.ActivateOrm(chatStoreCreds, chatStoreDb, chatStoreDb, testReplica, env.orm)
 	users.ActivateUsers(cfg, env.users)
+	setTestReplica(env.chat)
 	env.instance = chat.ActivateChat(cfg, env.chat)
 	router.ActivateRouter(cfg, env.router)
 	activateWsCapture(env.client)
 	return env
+}
+
+// setTestReplica gives a chat instance's node the test replica number, which
+// probler sets from the pod's hostname (health.SetReplicaFromHostname). The
+// instance reads it from its system config to find its ChatMsgDb area.
+func setTestReplica(nic ifs.IVNic) {
+	nic.Resources().SysConfig().Replica = strconv.Itoa(int(testReplica))
 }
 
 // usePodName gives this run's chat instances a pod name of their own, as the

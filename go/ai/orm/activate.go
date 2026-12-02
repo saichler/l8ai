@@ -13,18 +13,23 @@
  * limitations under the License.
  */
 
-// Package orm activates the chat persistence services. They run in exactly one
-// process (chat-orm), with replication count 1 (plan §4.5, N1).
+// Package orm activates the chat persistence services in chat-orm. Each
+// chat-orm replica has its own database. Conversations, groups and statuses are
+// saved on every replica (service area 81, group ChatOrmGroup); messages only on
+// the replica with the same number as the chat replica that sent them (ChatMsgDb
+// in service area = replica number).
 package orm
 
 import (
 	"github.com/saichler/l8types/go/ifs"
 )
 
-// ActivateOrm activates the four chat ORM services against one database.
-func ActivateOrm(creds, dbname string, vnic ifs.IVNic) {
-	activateChatMsgDb(creds, dbname, vnic)
-	activateChatCnvDb(creds, dbname, vnic)
-	activateChatGrpDb(creds, dbname, vnic)
-	activateChatStatDb(creds, dbname, vnic)
+// ActivateOrm activates the four chat ORM services against one database: the
+// credentials are found by login, and the database is dbname. ChatMsgDb is
+// activated in messageArea.
+func ActivateOrm(creds, login, dbname string, messageArea byte, vnic ifs.IVNic) {
+	activateChatMsgDb(creds, login, dbname, messageArea, vnic)
+	activateChatCnvDb(creds, login, dbname, vnic)
+	activateChatGrpDb(creds, login, dbname, vnic)
+	activateChatStatDb(creds, login, dbname, vnic)
 }

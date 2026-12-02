@@ -22,7 +22,7 @@ import (
 	"github.com/saichler/l8types/go/ifs"
 )
 
-func activateChatCnvDb(creds, dbname string, vnic ifs.IVNic) {
+func activateChatCnvDb(creds, login, dbname string, vnic ifs.IVNic) {
 	sla := l8c.NewOrmSLA(aicommon.ChatCnvDbService, aicommon.ServiceArea, "ConversationId", newChatCnvDbCallback(),
 		&l8ai.ChatConversation{}, &l8ai.ChatConversationList{})
 	sla.SetReplicationCount(1)
@@ -31,5 +31,5 @@ func activateChatCnvDb(creds, dbname string, vnic ifs.IVNic) {
 	// NewOrmSLA puts every ORM service in the shared L8SG group, whose leader may
 	// be another project's ORM node; leader requests to chat-orm must reach it.
 	sla.SetServiceGroup(aicommon.ChatOrmGroup)
-	l8c.ActivateServiceNoCache(sla, creds, dbname, vnic)
+	l8c.ActivateServiceNoCacheDb(sla, creds, login, dbname, vnic)
 }

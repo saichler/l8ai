@@ -31,6 +31,7 @@ func (this *chatEnv) startMoreChats(cfg *aicommon.ChatConfig) {
 	chatNodes = []ifs.IVNic{this.chat}
 	for _, n := range [][2]int{{1, 3}, {1, 4}, {2, 4}, {3, 4}} {
 		nic := topo.VnicByVnetNum(n[0], n[1])
+		setTestReplica(nic)
 		chat.ActivateChat(cfg, nic)
 		chatNodes = append(chatNodes, nic)
 	}

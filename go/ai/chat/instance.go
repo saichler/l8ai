@@ -35,6 +35,10 @@ type Instance struct {
 	cfg  *aicommon.ChatConfig
 	vnic ifs.IVNic
 	pod  string // stable pod name, stored as ownerPod on the conversations this instance owns
+	// msgArea is the ChatMsgDb service area of this instance: its replica
+	// number. Its messages are saved and loaded only there, on the chat-orm
+	// replica with the same number.
+	msgArea byte
 
 	mtx   sync.RWMutex
 	convs map[string]*conversation // owned conversations by ID
@@ -59,7 +63,11 @@ type Instance struct {
 }
 
 func newInstance(cfg *aicommon.ChatConfig, vnic ifs.IVNic) *Instance {
-	this := &Instance{cfg: cfg, vnic: vnic, pod: podName(), convs: make(map[string]*conversation)}
+	msgArea, err := aicommon.MessageArea(vnic.Resources())
+	if err != nil {
+		panic("chat: " + err.Error())
+	}
+	this := &Instance{cfg: cfg, vnic: vnic, pod: podName(), msgArea: msgArea, convs: make(map[string]*conversation)}
 	this.conversations = newConversationStore(this)
 	this.users = aicommon.NewUserCache(cfg.UserInfoCacheTTL)
 	this.writer = newWriteBehind(this)
@@ -106,7 +114,10 @@ func (this *Instance) ownedBy(userId string) []*conversation {
 // takeOwnership makes this instance the owner of the header's conversation.
 // The conversation's message window is loaded first (one load path for the
 // reclaim, an assignment and a rebalance), so a new message never starts the
-// conversation without its history. The notification sequence starts at 1
+// conversation without the history this instance can load. Messages are
+// loaded from this instance's own area, so a conversation that moved here from
+// another instance starts without its earlier messages; they stay in the
+// previous owner's area and are not copied. The notification sequence starts at 1
 // (plan §5.7) and the header is pushed, so a browser that followed the
 // conversation from its previous owner resets. Returns false if the
 // conversation is already owned here, and the error when its window cannot be

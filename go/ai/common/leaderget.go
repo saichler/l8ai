@@ -25,6 +25,12 @@ import (
 // service) and returns the non-nil elements of the response.
 func LeaderGet(vnic ifs.IVNic, serviceName string, query interface{}, timeoutSeconds int) ([]interface{}, error) {
 	resp := vnic.LeaderRequest(serviceName, ServiceArea, ifs.GET, query, timeoutSeconds)
+	return ElementsOf(resp, serviceName)
+}
+
+// ElementsOf returns the non-nil elements of a response from a service, or an
+// error if there is no response or the response is an error.
+func ElementsOf(resp ifs.IElements, serviceName string) ([]interface{}, error) {
 	if resp == nil {
 		return nil, errors.New("no response from " + serviceName)
 	}

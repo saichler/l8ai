@@ -182,7 +182,7 @@ func (this *messageStore) readOlder(conversationId string, bounds seqBounds, old
 	for pg := 0; ; pg++ {
 		query := "select * from ChatMessage where conversationId=" + conversationId + clauses +
 			" sort-by seq descending limit " + strconv.Itoa(pageSize) + " page " + strconv.Itoa(pg)
-		elems, err := aicommon.LeaderGet(this.inst.vnic, aicommon.ChatMsgDbService, query, this.inst.cfg.ReadTimeoutSeconds)
+		elems, err := this.inst.readMessages(query)
 		if err != nil {
 			return nil, errors.New("chat: reading older messages of " + conversationId + " from chat-orm: " + err.Error())
 		}

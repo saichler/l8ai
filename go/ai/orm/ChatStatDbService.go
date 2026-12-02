@@ -24,12 +24,12 @@ import (
 
 // ChatStatDb persists user-chosen custom status only; online/away/offline are
 // derived live by chat-users and never persisted.
-func activateChatStatDb(creds, dbname string, vnic ifs.IVNic) {
+func activateChatStatDb(creds, login, dbname string, vnic ifs.IVNic) {
 	sla := l8c.NewOrmSLA(aicommon.ChatStatDbService, aicommon.ServiceArea, "UserId", newChatStatDbCallback(),
 		&l8ai.ChatUserStatus{}, &l8ai.ChatUserStatusList{})
 	sla.SetReplicationCount(1)
 	// NewOrmSLA puts every ORM service in the shared L8SG group, whose leader may
 	// be another project's ORM node; leader requests to chat-orm must reach it.
 	sla.SetServiceGroup(aicommon.ChatOrmGroup)
-	l8c.ActivateServiceNoCache(sla, creds, dbname, vnic)
+	l8c.ActivateServiceNoCacheDb(sla, creds, login, dbname, vnic)
 }

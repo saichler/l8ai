@@ -21,7 +21,6 @@ import (
 	"strconv"
 	"time"
 
-	aicommon "github.com/saichler/l8ai/go/ai/common"
 	"github.com/saichler/l8ai/go/types/l8ai"
 )
 
@@ -126,7 +125,7 @@ func (this *messageStore) reload(conversationId string) error {
 func (this *messageStore) readLatest(conversationId string) ([]*l8ai.ChatMessage, bool, error) {
 	query := "select * from ChatMessage where conversationId=" + conversationId +
 		" sort-by seq descending limit " + strconv.Itoa(this.size) + " page 0"
-	elems, err := aicommon.LeaderGet(this.inst.vnic, aicommon.ChatMsgDbService, query, this.inst.cfg.ReadTimeoutSeconds)
+	elems, err := this.inst.readMessages(query)
 	if err != nil {
 		return nil, false, errors.New("chat: loading the messages of " + conversationId + " from chat-orm: " + err.Error())
 	}
@@ -144,8 +143,10 @@ func (this *messageStore) readLatest(conversationId string) ([]*l8ai.ChatMessage
 // takeOver loads the window of a conversation this instance is taking over
 // (a router assignment or a rebalance), before the instance owns it: once it
 // is owned, a new message could arrive and start the conversation without its
-// history. A conversation without messages yet (LastSeq 0) is held as an
-// empty, complete window without a read.
+// history. The window is read from this instance's own ChatMsgDb area, so a
+// conversation that moved here from another instance has no earlier messages
+// there and starts with an empty window. A conversation without messages yet
+// (LastSeq 0) is held as an empty, complete window without a read.
 func (this *messageStore) takeOver(header *l8ai.ChatConversation) error {
 	if header.LastSeq == 0 {
 		this.mtx.Lock()

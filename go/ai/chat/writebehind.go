@@ -68,9 +68,12 @@ func newWriteBehind(inst *Instance) *writeBehind {
 	}
 }
 
-// message queues a new message for chat-orm.
+// message queues a new message for chat-orm. It is sent to this instance's
+// ChatMsgDb area, which only the chat-orm replica with the same number provides.
+// The service is transactional, so the replica that receives it starts the
+// transaction; no leader method is needed.
 func (this *writeBehind) message(m *l8ai.ChatMessage) {
-	this.messages.AddElement(cloneMessage(m), ifs.Leader, "", aicommon.ChatMsgDbService, aicommon.ServiceArea, ifs.POST)
+	this.messages.AddElement(cloneMessage(m), ifs.Multicast, "", aicommon.ChatMsgDbService, this.inst.msgArea, ifs.POST)
 }
 
 // header marks a conversation's header as changed, and its read positions as
