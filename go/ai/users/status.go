@@ -116,7 +116,7 @@ func (this *statService) update(s *l8ai.ChatUserStatus, userId string, vnic ifs.
 	}
 	if customChanged {
 		// The custom status survives a full restart (plan §5.5, Q3).
-		if err := vnic.Leader(aicommon.ChatStatDbService, aicommon.ServiceArea, ifs.PUT, next); err != nil {
+		if err := vnic.Multicast(aicommon.ChatStatDbService, aicommon.ServiceArea, ifs.PUT, next); err != nil {
 			vnic.Resources().Logger().Error("chat-users: persist status of ", userId, ": ", err.Error())
 		}
 	}

@@ -15,7 +15,7 @@
 
 // Package orm activates the chat persistence services in chat-orm. Each
 // chat-orm replica has its own database. Conversations, groups and statuses are
-// saved on every replica (service area 81, group ChatOrmGroup); messages only on
+// saved on every replica (service area 81, multicast, no transaction); messages only on
 // the replica with the same number as the chat replica that sent them (ChatMsgDb
 // in service area = replica number).
 package orm

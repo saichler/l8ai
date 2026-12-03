@@ -145,7 +145,7 @@ func (this *Users) heartbeat(userId string) {
 // loadStatuses reloads the custom statuses from ChatStatDb, as offline.
 func (this *Users) loadStatuses() {
 	stat := this.handler(aicommon.ChatStatService)
-	elems, err := aicommon.LeaderGet(this.vnic, aicommon.ChatStatDbService, "select * from ChatUserStatus", this.cfg.ReadTimeoutSeconds)
+	elems, err := aicommon.OrmGet(this.vnic, aicommon.ChatStatDbService, "select * from ChatUserStatus", this.cfg.ReadTimeoutSeconds)
 	if err != nil || stat == nil {
 		this.logLoad("statuses", err)
 		return
@@ -163,7 +163,7 @@ func (this *Users) loadStatuses() {
 // loadGroups reloads the groups from ChatGrpDb.
 func (this *Users) loadGroups() {
 	groups := this.handler(aicommon.ChatGroupService)
-	elems, err := aicommon.LeaderGet(this.vnic, aicommon.ChatGrpDbService, "select * from ChatGroup", this.cfg.ReadTimeoutSeconds)
+	elems, err := aicommon.OrmGet(this.vnic, aicommon.ChatGrpDbService, "select * from ChatGroup", this.cfg.ReadTimeoutSeconds)
 	if err != nil || groups == nil {
 		this.logLoad("groups", err)
 		return

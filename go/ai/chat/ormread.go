@@ -24,7 +24,7 @@ import (
 
 // ormGet sends a read to a chat-orm service and returns the non-nil elements.
 func (this *Instance) ormGet(serviceName string, query interface{}) ([]interface{}, error) {
-	return aicommon.LeaderGet(this.vnic, serviceName, query, this.cfg.ReadTimeoutSeconds)
+	return aicommon.OrmGet(this.vnic, serviceName, query, this.cfg.ReadTimeoutSeconds)
 }
 
 // loadHeader reads one conversation header from chat-orm.

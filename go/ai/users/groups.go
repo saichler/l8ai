@@ -167,7 +167,7 @@ func (this *groupService) update(g *l8ai.ChatGroup, userId, aaaId string, vnic i
 }
 
 func (this *groupService) persist(g *l8ai.ChatGroup, action ifs.Action, vnic ifs.IVNic) {
-	if err := vnic.Leader(aicommon.ChatGrpDbService, aicommon.ServiceArea, action, g); err != nil {
+	if err := vnic.Multicast(aicommon.ChatGrpDbService, aicommon.ServiceArea, action, g); err != nil {
 		vnic.Resources().Logger().Error("chat-users: persist group ", g.GroupId, ": ", err.Error())
 	}
 }
