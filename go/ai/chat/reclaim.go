@@ -78,7 +78,7 @@ func (this *Instance) reclaim() {
 				continue
 			}
 			for {
-				taken, err := this.takeOwnership(h)
+				taken, err := this.loadOwnership(h)
 				if err == nil {
 					if taken {
 						total++

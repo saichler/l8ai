@@ -34,8 +34,6 @@ func newChatCnvDbCallback() ifs.IServiceCallback {
 }
 
 func validateChatConversation(conv *l8ai.ChatConversation, action ifs.Action) error {
-	// notif_seq is an in-memory notification sequence and is never persisted.
-	conv.NotifSeq = 0
 	if action != ifs.POST && action != ifs.PUT {
 		return nil
 	}

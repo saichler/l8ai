@@ -21,6 +21,7 @@ option go_package = "./types/l8ai";
 
 import "api.proto";
 import "l8common.proto";
+import "decorators.proto";
 
 // ─── Enums ───
 enum ChatPeerKind {
@@ -57,7 +58,7 @@ enum ChatAgentState {
 // Child of ChatConversation: membership and per-member read position.
 message ChatMember {
   string user_id = 1;
-  int64 last_read_seq = 2;
+  int64 last_read_seq = 2 [(l8reflect.operational) = true];
   int64 joined_at = 3;
 }
 
@@ -82,18 +83,18 @@ message ChatConversation {
   string title = 5;
   string created_by = 6;
   int64 created_at = 7;
-  int64 last_seq = 8;
-  int64 last_message_at = 9;
-  string last_preview = 10;
+  int64 last_seq = 8 [(l8reflect.operational) = true];
+  int64 last_message_at = 9 [(l8reflect.operational) = true];
+  string last_preview = 10 [(l8reflect.operational) = true];
   repeated ChatMember members = 11;
   string llm_profile_id = 12;        // AGENT conversations: profile for this conversation
   string summary = 13;               // agent compaction state
   int64 summary_up_to_seq = 14;
-  ChatAgentState agent_state = 15;
-  string agent_turn_id = 16;
+  ChatAgentState agent_state = 15 [(l8reflect.operational) = true];
+  string agent_turn_id = 16 [(l8reflect.operational) = true];
   l8common.AuditInfo audit_info = 17;
-  int64 notif_seq = 18;              // per-conversation notification sequence, in memory only (not persisted)
-  int64 expected_summary_up_to_seq = 19; // compaction compare-and-set (agent -> owner); never stored
+  int64 notif_seq = 18 [(l8reflect.operational) = true];              // per-conversation notification sequence, in memory only (not persisted)
+  int64 expected_summary_up_to_seq = 19 [(l8reflect.operational) = true]; // compaction compare-and-set (agent -> owner); never stored
   string owner_pod = 20;             // chat pod (stable pod name) that owns the conversation; it reloads its own on restart
 }
 

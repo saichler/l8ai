@@ -121,7 +121,7 @@ func (this *Instance) endTurn(c *conversation, state l8ai.ChatAgentState) {
 func (this *Instance) failTurn(c *conversation, body string) {
 	this.messages.postSystemMessage(c, aicommon.AgentReplyMessageID(c.turn.turnId), body)
 	this.endTurn(c, l8ai.ChatAgentState_CHAT_AGENT_STATE_FAILED)
-	this.publishHeader(c, false)
+	this.publishHeader(c, headerLive)
 }
 
 // checkTurns is the turn watchdog: a turn past its deadline is re-dispatched

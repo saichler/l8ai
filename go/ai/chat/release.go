@@ -73,8 +73,14 @@ func (this *Instance) release(count int, idle time.Duration) ifs.IElements {
 		return object.New(nil, []*l8ai.ChatConvIndex{})
 	}
 
-	// 2. Let queued writes reach chat-orm, then write the released headers.
+	// 2. Let queued writes reach chat-orm, and check that they did: the new
+	// owner rebuilds the last seq from the stored messages (rebuildHeader), so
+	// a conversation whose last message is not stored yet stays here.
 	time.Sleep(this.writer.interval + 500*time.Millisecond)
+	taken = this.keepUnstored(taken)
+	if len(taken) == 0 {
+		return object.New(nil, []*l8ai.ChatConvIndex{})
+	}
 	headers := make([]*l8ai.ChatConversation, 0, len(taken))
 	for _, c := range taken {
 		c.mtx.Lock()
@@ -114,4 +120,38 @@ func (this *Instance) release(count int, idle time.Duration) ifs.IElements {
 	this.vnic.Resources().Logger().Info("chat: rebalance: released ", len(rows), " idle conversations (asked for ",
 		count, ")")
 	return object.New(nil, rows)
+}
+
+// keepUnstored returns the conversations whose messages chat-orm holds up to
+// their last seq. It asks up to storedChecks times, one flush interval apart;
+// the others are owned again.
+func (this *Instance) keepUnstored(taken []*conversation) []*conversation {
+	waiting := taken
+	ready := make([]*conversation, 0, len(taken))
+	for check := 1; check <= storedChecks && len(waiting) > 0; check++ {
+		if check > 1 {
+			time.Sleep(this.writer.interval)
+		}
+		next := make([]*conversation, 0)
+		for _, c := range waiting {
+			if ok, _ := this.stored(c); ok {
+				ready = append(ready, c)
+			} else {
+				next = append(next, c)
+			}
+		}
+		waiting = next
+	}
+	if len(waiting) > 0 {
+		this.mtx.Lock()
+		for _, c := range waiting {
+			if _, ok := this.convs[c.header.ConversationId]; !ok {
+				this.convs[c.header.ConversationId] = c
+			}
+		}
+		this.mtx.Unlock()
+		this.vnic.Resources().Logger().Warning("chat: rebalance: ", len(waiting),
+			" conversations stay here, their last messages are not in chat-orm yet")
+	}
+	return ready
 }

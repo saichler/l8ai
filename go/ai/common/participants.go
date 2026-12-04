@@ -42,11 +42,37 @@ func IsParticipant(res ifs.IResources, serviceName, uuid string) bool {
 	return uuid != "" && runsService(health.HealthOf(uuid, res), serviceName)
 }
 
-// runsService reports whether a node's health record is up and lists the service.
+// MessageAreas returns the ChatMsgDb areas that a live node provides: the
+// areas a conversation's messages can be in.
+func MessageAreas(res ifs.IResources) []byte {
+	seen := make(map[int32]bool)
+	result := make([]byte, 0)
+	for _, hp := range health.All(res) {
+		for area, on := range serviceAreas(hp, ChatMsgDbService) {
+			if on && !seen[area] && area >= 0 && area <= 255 {
+				seen[area] = true
+				result = append(result, byte(area))
+			}
+		}
+	}
+	return result
+}
+
+// runsService reports whether a node's health record is up and lists the
+// service in the l8ai service area.
 func runsService(hp *l8health.L8Health, serviceName string) bool {
+	return serviceAreas(hp, serviceName)[int32(ServiceArea)]
+}
+
+// serviceAreas returns the areas in which a node runs a service, nil when its
+// health record is not up or does not list the service.
+func serviceAreas(hp *l8health.L8Health, serviceName string) map[int32]bool {
 	if hp == nil || hp.Status != l8health.L8HealthState_Up || hp.Services == nil || hp.Services.ServiceToAreas == nil {
-		return false
+		return nil
 	}
 	areas, ok := hp.Services.ServiceToAreas[serviceName]
-	return ok && areas != nil && areas.Areas[int32(ServiceArea)]
+	if !ok || areas == nil {
+		return nil
+	}
+	return areas.Areas
 }

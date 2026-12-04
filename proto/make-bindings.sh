@@ -26,5 +26,5 @@ rm -rf *.rs
 cd ../go
 find ./types -name "*.go" -type f -exec sed -i 's|"./types/l8api"|"github.com/saichler/l8types/go/types/l8api"|g' {} +
 find ./types -name "*.go" -type f -exec sed -i 's|"./types/l8common"|"github.com/saichler/l8common/go/types/l8common"|g' {} +
-# The test models import decorators.proto (package l8reflect) from l8types.
-find ./types/l8aitest -name "*.go" -type f -exec sed -i 's|"./types/l8reflect"|"github.com/saichler/l8types/go/types/l8reflect"|g' {} +
+# The models and test models import decorators.proto (package l8reflect) from l8types.
+find ./types/l8ai ./types/l8aitest -name "*.go" -type f -exec sed -i 's|"./types/l8reflect"|"github.com/saichler/l8types/go/types/l8reflect"|g' {} +

@@ -79,10 +79,16 @@ func newInstance(cfg *aicommon.ChatConfig, vnic ifs.IVNic) *Instance {
 }
 
 // readMessages reads messages from chat-orm with a GET to this instance's own
-// ChatMsgDb area. With no destination, the vnet sends it to the one provider of
-// that area: the chat-orm replica with the same number.
+// ChatMsgDb area.
 func (this *Instance) readMessages(query string) ([]interface{}, error) {
-	resp := this.vnic.Request("", aicommon.ChatMsgDbService, this.msgArea, ifs.GET, query, this.cfg.ReadTimeoutSeconds)
+	return this.readMessagesIn(this.msgArea, query)
+}
+
+// readMessagesIn reads messages with a GET to one ChatMsgDb area. With no
+// destination, the vnet sends it to the one provider of that area: the
+// chat-orm replica with the same number.
+func (this *Instance) readMessagesIn(area byte, query string) ([]interface{}, error) {
+	resp := this.vnic.Request("", aicommon.ChatMsgDbService, area, ifs.GET, query, this.cfg.ReadTimeoutSeconds)
 	return aicommon.ElementsOf(resp, aicommon.ChatMsgDbService)
 }
 
@@ -119,6 +125,18 @@ func (this *Instance) ownedBy(userId string) []*conversation {
 	return result
 }
 
+// loadOwnership takes a conversation whose header was read from chat-orm: its
+// operational fields are rebuilt from its newest stored message first.
+func (this *Instance) loadOwnership(header *l8ai.ChatConversation) (bool, error) {
+	if this.conversation(header.ConversationId) != nil {
+		return false, nil
+	}
+	if err := this.rebuildHeader(header); err != nil {
+		return false, err
+	}
+	return this.takeOwnership(header)
+}
+
 // takeOwnership makes this instance the owner of the header's conversation.
 // The conversation's message window is loaded first (one load path for the
 // reclaim, an assignment and a rebalance), so a new message never starts the
@@ -153,17 +171,32 @@ func (this *Instance) takeOwnership(header *l8ai.ChatConversation) (bool, error)
 		// The previous owner's turn is not known here; the watchdog ends it.
 		c.turn = &agentTurn{turnId: c.header.AgentTurnId, orphan: true}
 	}
-	this.publishHeader(c, true)
+	this.publishHeader(c, headerNew)
 	return true, nil
 }
 
+// headerChange says what changed in a header, and so whether chat-orm gets it.
+type headerChange int
+
+const (
+	// headerNew: a conversation this instance just took; it is already in chat-orm
+	// or queued there as a whole (writer.members).
+	headerNew headerChange = iota
+	// headerLive: only operational fields changed (a message, a turn, a read
+	// position). They are never persisted, so nothing is queued for chat-orm.
+	headerLive
+	// headerPersist: a persisted field changed (title, LLM profile, summary,
+	// owner); the header is queued for chat-orm.
+	headerPersist
+)
+
 // publishHeader advances the notification sequence, stores the header in the
-// header store and pushes it to the registered browsers. Unless the header is
-// new, the change is also queued for chat-orm. The caller holds c.mtx.
-func (this *Instance) publishHeader(c *conversation, isNew bool) {
+// header store and pushes it to the registered browsers. A change of a
+// persisted field is also queued for chat-orm. The caller holds c.mtx.
+func (this *Instance) publishHeader(c *conversation, change headerChange) {
 	c.header.NotifSeq++
 	h := cloneConversation(c.header)
-	if !isNew {
+	if change == headerPersist {
 		this.writer.header(c.header.ConversationId)
 	}
 	c.retain(&notification{notifSeq: h.NotifSeq, header: h}, this.cfg.NotifRetain)

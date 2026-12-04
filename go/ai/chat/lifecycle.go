@@ -66,11 +66,11 @@ func (this *Instance) assignWorker() {
 		// The conversation moves to this pod: record it in chat-orm, so the
 		// pod it came from does not reclaim it when it comes back.
 		header.OwnerPod = this.pod
-		taken, err := this.takeOwnership(header)
+		taken, err := this.loadOwnership(header)
 		for err != nil && this.running.Load() {
 			this.vnic.Resources().Logger().Warning("chat: cannot take ownership of ", conversationId, ": ", err.Error(), ", retrying")
 			time.Sleep(reclaimRetryEvery)
-			taken, err = this.takeOwnership(header)
+			taken, err = this.loadOwnership(header)
 		}
 		if taken {
 			this.writer.header(conversationId)

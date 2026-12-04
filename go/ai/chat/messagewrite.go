@@ -104,7 +104,7 @@ func (this *messageStore) postUserMessage(m *l8ai.ChatMessage, msg *ifs.Message)
 		this.inst.requestTurn(c, &turnRequest{aaaId: msg.AAAId(), requesterId: userId,
 			profileId: m.LlmProfileId, triggerSeq: m.Seq})
 	}
-	this.inst.publishHeader(c, false)
+	this.inst.publishHeader(c, headerLive)
 	return nil
 }
 
@@ -135,7 +135,7 @@ func (this *messageStore) postAgentMessage(m *l8ai.ChatMessage) error {
 	m.SentAt = time.Now().Unix()
 	this.publishMessage(c, m)
 	this.inst.endTurn(c, l8ai.ChatAgentState_CHAT_AGENT_STATE_IDLE)
-	this.inst.publishHeader(c, false)
+	this.inst.publishHeader(c, headerLive)
 	return nil
 }
 

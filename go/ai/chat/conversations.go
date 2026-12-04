@@ -296,7 +296,7 @@ func (this *Instance) updateConversation(v *l8ai.ChatConversation, userId string
 	if mine == nil {
 		return errors.New("chat: not a member of the conversation")
 	}
-	changed := false
+	change := headerNew // nothing changed
 	for _, m := range v.Members {
 		if m == nil || m.UserId != userId {
 			continue // a member can move only their own read position
@@ -306,20 +306,20 @@ func (this *Instance) updateConversation(v *l8ai.ChatConversation, userId string
 			seq = c.header.LastSeq
 		}
 		if seq > mine.LastReadSeq {
-			mine.LastReadSeq = seq
-			changed = true
+			mine.LastReadSeq = seq // operational: pushed, not persisted
+			change = headerLive
 		}
 	}
 	if v.Title != "" && v.Title != c.header.Title {
 		c.header.Title = v.Title
-		changed = true
+		change = headerPersist
 	}
 	if v.LlmProfileId != "" && c.isAgentConversation() && v.LlmProfileId != c.header.LlmProfileId {
 		c.header.LlmProfileId = v.LlmProfileId
-		changed = true
+		change = headerPersist
 	}
-	if changed {
-		this.publishHeader(c, false)
+	if change != headerNew {
+		this.publishHeader(c, change)
 	}
 	return nil
 }
@@ -340,7 +340,7 @@ func (this *Instance) applyCompaction(v *l8ai.ChatConversation) {
 	}
 	c.header.Summary = v.Summary
 	c.header.SummaryUpToSeq = v.SummaryUpToSeq
-	this.publishHeader(c, false)
+	this.publishHeader(c, headerPersist)
 }
 
 // updateGroupMembers applies a group's new member list to every owned
@@ -376,7 +376,7 @@ func (this *Instance) updateGroupMembers(v *l8ai.ChatConversation, userId string
 		}
 		if added || len(removed) > 0 {
 			c.header.Members = kept
-			this.publishHeader(c, false)
+			this.publishHeader(c, headerLive)
 			this.writer.members(c.header.ConversationId)
 		}
 		conversationId := c.header.ConversationId
