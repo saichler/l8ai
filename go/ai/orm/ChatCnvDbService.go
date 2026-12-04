@@ -28,10 +28,8 @@ func activateChatCnvDb(creds, login, dbname string, vnic ifs.IVNic) {
 	sla.SetReplicationCount(1)
 	// A conversation is read by its ID; without the index each read scans the table.
 	sla.SetNonUniqueKeys("ConversationId")
-	// Saved on every chat-orm replica: each sender multicasts, and each replica
-	// saves on its own, with no transaction and no leader. NewOrmSLA turns
-	// transactions on and sets the shared L8SG group, so both are cleared here.
-	sla.SetTransactional(false)
-	sla.SetServiceGroup("")
+	// NewOrmSLA puts every ORM service in the shared L8SG group, whose leader may
+	// be another project's ORM node; leader requests to chat-orm must reach it.
+	sla.SetServiceGroup(aicommon.ChatOrmGroup)
 	l8c.ActivateServiceNoCacheDb(sla, creds, login, dbname, vnic)
 }

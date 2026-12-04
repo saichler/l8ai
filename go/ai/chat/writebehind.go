@@ -136,7 +136,7 @@ func (this *writeBehind) queueDirtyHeaders(all bool) {
 			action = ifs.PATCH
 			h.Members = nil
 		}
-		this.headers.AddElement(h, ifs.Multicast, "", aicommon.ChatCnvDbService, aicommon.ServiceArea, action)
+		this.headers.AddElement(h, ifs.Leader, "", aicommon.ChatCnvDbService, aicommon.ServiceArea, action)
 	}
 }
 

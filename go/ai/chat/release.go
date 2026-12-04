@@ -33,14 +33,13 @@ import (
 //     rejected (the browser resends it, and the router sends it to the new
 //     owner once the index moved);
 //  2. after one write-behind flush, so every queued message and header write
-//     has been sent to chat-orm, its header is multicast to every chat-orm
-//     replica with ownerPod="", so this pod does not reclaim the conversation
-//     if it restarts. There is no transaction, so no reply is awaited: a
-//     replica that misses it keeps the old ownerPod;
+//     has reached chat-orm, its header is written with ownerPod="" and the
+//     write is awaited: the new owner loads exactly this header, and this pod
+//     does not reclaim the conversation if it restarts;
 //  3. its header and ring leave memory.
 //
-// If the multicast cannot be sent, the conversations are owned again and
-// nothing is released. Returns the released conversations as index rows.
+// If chat-orm does not take the headers, the conversations are owned again
+// and nothing is released. Returns the released conversations as index rows.
 func (this *Instance) release(count int, idle time.Duration) ifs.IElements {
 	local := this.vnic.Resources().SysConfig().LocalUuid
 	if count <= 0 || !this.accepting.Load() {
@@ -84,7 +83,13 @@ func (this *Instance) release(count int, idle time.Duration) ifs.IElements {
 		h.OwnerPod = ""
 		headers = append(headers, h)
 	}
-	if err := this.vnic.Multicast(aicommon.ChatCnvDbService, aicommon.ServiceArea, ifs.PUT, headers); err != nil {
+	resp := this.vnic.LeaderRequest(aicommon.ChatCnvDbService, aicommon.ServiceArea, ifs.PUT, headers,
+		this.cfg.ReadTimeoutSeconds)
+	if resp == nil || resp.Error() != nil {
+		reason := "no response"
+		if resp != nil {
+			reason = resp.Error().Error()
+		}
 		this.mtx.Lock()
 		for _, c := range taken {
 			if _, ok := this.convs[c.header.ConversationId]; !ok {
@@ -92,8 +97,8 @@ func (this *Instance) release(count int, idle time.Duration) ifs.IElements {
 			}
 		}
 		this.mtx.Unlock()
-		this.vnic.Resources().Logger().Error("chat: rebalance: the released headers were not sent to chat-orm (",
-			err.Error(), "); ", len(taken), " conversations stay here")
+		this.vnic.Resources().Logger().Error("chat: rebalance: chat-orm did not take the released headers (",
+			reason, "); ", len(taken), " conversations stay here")
 		return object.New(nil, []*l8ai.ChatConvIndex{})
 	}
 

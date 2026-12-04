@@ -21,11 +21,10 @@ import (
 	"github.com/saichler/l8types/go/ifs"
 )
 
-// OrmGet sends a read to a chat-orm service in area 81 and returns the
-// non-nil elements of the response. With no destination, the vnet sends it to
-// one chat-orm replica; each has its own copy, with no transaction or leader.
-func OrmGet(vnic ifs.IVNic, serviceName string, query interface{}, timeoutSeconds int) ([]interface{}, error) {
-	resp := vnic.Request("", serviceName, ServiceArea, ifs.GET, query, timeoutSeconds)
+// LeaderGet sends a read to the leader of an l8ai service (e.g. a chat-orm
+// service) and returns the non-nil elements of the response.
+func LeaderGet(vnic ifs.IVNic, serviceName string, query interface{}, timeoutSeconds int) ([]interface{}, error) {
+	resp := vnic.LeaderRequest(serviceName, ServiceArea, ifs.GET, query, timeoutSeconds)
 	return ElementsOf(resp, serviceName)
 }
 

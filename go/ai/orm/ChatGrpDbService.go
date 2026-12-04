@@ -26,10 +26,8 @@ func activateChatGrpDb(creds, login, dbname string, vnic ifs.IVNic) {
 	sla := l8c.NewOrmSLA(aicommon.ChatGrpDbService, aicommon.ServiceArea, "GroupId", newChatGrpDbCallback(),
 		&l8ai.ChatGroup{}, &l8ai.ChatGroupList{})
 	sla.SetReplicationCount(1)
-	// Saved on every chat-orm replica: each sender multicasts, and each replica
-	// saves on its own, with no transaction and no leader. NewOrmSLA turns
-	// transactions on and sets the shared L8SG group, so both are cleared here.
-	sla.SetTransactional(false)
-	sla.SetServiceGroup("")
+	// NewOrmSLA puts every ORM service in the shared L8SG group, whose leader may
+	// be another project's ORM node; leader requests to chat-orm must reach it.
+	sla.SetServiceGroup(aicommon.ChatOrmGroup)
 	l8c.ActivateServiceNoCacheDb(sla, creds, login, dbname, vnic)
 }
