@@ -16,9 +16,10 @@
 // Package masking keeps sensitive values away from the LLM (plan §7.6).
 //
 // What is sensitive is declared in the models, never guessed: a field of a
-// .proto message annotated [(l8ai.AIMask) = true] (aimask.proto) is masked,
-// any other field is not. The annotation is read from the generated bindings'
-// descriptors at run time.
+// .proto message annotated [(l8reflect.aimask) = true] (l8types
+// decorators.proto) is masked, any other field is not. The introspector reads
+// the annotation when it builds the model's node, and keeps it as the node's
+// Aimask decorator; the masker reads that decorator.
 //
 // A masked value is replaced by a deterministic token, [MASK_<6 base32 of
 // HMAC(secret, conversationId|value)>], so the same value has the same token
@@ -32,16 +33,15 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"sync"
 
-	"github.com/saichler/l8ai/go/types/l8ai"
+	"github.com/saichler/l8reflect/go/reflect/helping"
 	"github.com/saichler/l8types/go/ifs"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/descriptorpb"
+	"github.com/saichler/l8types/go/types/l8reflect"
 )
 
 var (
@@ -59,17 +59,18 @@ var (
 	aggregateRegex = regexp.MustCompile(`^\s*[A-Za-z_]+\s*\(\s*([A-Za-z0-9_.]+)\s*\)\s*$`)
 )
 
-// Resolver returns the descriptor of a model by its type name, or nil.
-type Resolver func(model string) protoreflect.MessageDescriptor
+// Resolver returns the introspector's node of a model by its type name, or nil.
+type Resolver func(model string) *l8reflect.L8Node
 
-// RegistryResolver resolves models through the registry of the agent, where
-// the adopter registered its types.
-func RegistryResolver(registry ifs.IRegistry) Resolver {
-	return func(model string) protoreflect.MessageDescriptor {
-		if registry == nil || model == "" {
+// NodeResolver resolves models through the registry of the agent, where the
+// adopter registered its types, and the introspector, which holds their
+// decorators.
+func NodeResolver(resources ifs.IResources) Resolver {
+	return func(model string) *l8reflect.L8Node {
+		if resources == nil || model == "" {
 			return nil
 		}
-		info, err := registry.Info(model)
+		info, err := resources.Registry().Info(model)
 		if err != nil || info == nil {
 			return nil
 		}
@@ -77,22 +78,18 @@ func RegistryResolver(registry ifs.IRegistry) Resolver {
 		if err != nil {
 			return nil
 		}
-		msg, ok := instance.(proto.Message)
-		if !ok {
+		node, err := resources.Introspector().Inspect(instance)
+		if err != nil {
 			return nil
 		}
-		return msg.ProtoReflect().Descriptor()
+		return node
 	}
 }
 
-// IsMasked reports whether a field is annotated [(l8ai.AIMask) = true].
-func IsMasked(fd protoreflect.FieldDescriptor) bool {
-	opts, ok := fd.Options().(*descriptorpb.FieldOptions)
-	if !ok || opts == nil {
-		return false
-	}
-	masked, _ := proto.GetExtension(opts, l8ai.E_AIMask).(bool)
-	return masked
+// isMasked reports whether field name of node is annotated
+// [(l8reflect.aimask) = true]: it is in the node's Aimask decorator.
+func isMasked(node *l8reflect.L8Node, name string) bool {
+	return helping.FieldHasDecorator(node, l8reflect.L8DecoratorType_Aimask, name)
 }
 
 // Masker masks the text of one LLM call (or one turn) of a conversation and
@@ -132,59 +129,63 @@ func (this *Masker) MaskText(text string) string {
 	return phoneRegex.ReplaceAllStringFunc(text, func(m string) string { return this.token("NAME", m) })
 }
 
-// MaskJSON masks the AIMask fields of a tool result about model (a record, a
-// list of records or aggregates). A result of an unknown model has no
-// annotations to apply and is returned as is.
-func (this *Masker) MaskJSON(jsonText, model string) string {
-	var md protoreflect.MessageDescriptor
-	if this.resolve != nil {
-		md = this.resolve(model)
+// MaskJSON masks the aimask fields of a tool result about model (a record, a
+// list of records or aggregates). A result about no model holds no record
+// values and is returned as is. A result about a model that can't be resolved,
+// or that isn't JSON, is an error: it is never sent to the LLM unmasked.
+func (this *Masker) MaskJSON(jsonText, model string) (string, error) {
+	if model == "" {
+		return jsonText, nil
 	}
-	if md == nil {
-		return jsonText
+	var node *l8reflect.L8Node
+	if this.resolve != nil {
+		node = this.resolve(model)
+	}
+	if node == nil {
+		return "", errors.New("cannot mask the result: model " + model + " is not registered")
 	}
 	var data interface{}
 	if err := json.Unmarshal([]byte(jsonText), &data); err != nil {
-		return this.MaskText(jsonText)
+		return "", errors.New("cannot mask the result about " + model + ": it is not JSON")
 	}
-	out, err := json.Marshal(this.maskValue(data, md))
+	out, err := json.Marshal(this.maskValue(data, node))
 	if err != nil {
-		return this.MaskText(jsonText)
+		return "", errors.New("cannot mask the result about " + model + ": " + err.Error())
 	}
-	return string(out)
+	return string(out), nil
 }
 
-// maskValue walks a JSON value of message md. Keys that are not fields of md
-// (the list wrapper, metadata) are walked with md, so the records inside are
-// still masked.
-func (this *Masker) maskValue(data interface{}, md protoreflect.MessageDescriptor) interface{} {
+// maskValue walks a JSON value of the model of node. Keys that are not fields
+// of the node (the list wrapper, metadata) are walked with the node, so the
+// records inside are still masked.
+func (this *Masker) maskValue(data interface{}, node *l8reflect.L8Node) interface{} {
 	switch v := data.(type) {
 	case map[string]interface{}:
 		result := make(map[string]interface{}, len(v))
 		for key, val := range v {
-			fd := fieldOf(md, key)
+			name, attr := attributeOf(node, key)
 			switch {
-			case fd == nil:
-				if isScalar(val) && pathMasked(md, aggregateField(key)) {
+			case attr == nil:
+				if isScalar(val) && pathMasked(node, aggregateField(key)) {
 					result[key] = this.maskAll(val)
 				} else {
-					result[key] = this.maskValue(val, md)
+					result[key] = this.maskValue(val, node)
 				}
-			case IsMasked(fd):
+			case isMasked(node, name):
 				result[key] = this.maskAll(val)
-			case fd.IsMap():
-				result[key] = this.maskMap(val, fd.MapValue().Message())
-			case fd.Message() != nil:
-				result[key] = this.maskValue(val, fd.Message())
-			default:
+			case helping.IsLeaf(attr):
 				result[key] = val
+			case attr.IsMap:
+				result[key] = this.maskMap(val, attr)
+			default:
+				result[key] = this.maskValue(val, attr)
 			}
 		}
 		return result
 	case []interface{}:
 		result := make([]interface{}, len(v))
 		for i, item := range v {
-			result[i] = this.maskValue(item, md)
+			result[i] = this.maskValue(item, node)
 		}
 		return result
 	}
@@ -192,14 +193,14 @@ func (this *Masker) maskValue(data interface{}, md protoreflect.MessageDescripto
 }
 
 // maskMap walks the values of a map field whose values are messages.
-func (this *Masker) maskMap(val interface{}, md protoreflect.MessageDescriptor) interface{} {
+func (this *Masker) maskMap(val interface{}, node *l8reflect.L8Node) interface{} {
 	m, ok := val.(map[string]interface{})
-	if !ok || md == nil {
+	if !ok {
 		return val
 	}
 	result := make(map[string]interface{}, len(m))
 	for k, item := range m {
-		result[k] = this.maskValue(item, md)
+		result[k] = this.maskValue(item, node)
 	}
 	return result
 }
@@ -258,18 +259,6 @@ func (this *Masker) UnmaskRaw(text string) string {
 	})
 }
 
-// fieldOf returns the field of md with this JSON (or proto) name.
-func fieldOf(md protoreflect.MessageDescriptor, key string) protoreflect.FieldDescriptor {
-	if md == nil {
-		return nil
-	}
-	fields := md.Fields()
-	if fd := fields.ByJSONName(key); fd != nil {
-		return fd
-	}
-	return fields.ByName(protoreflect.Name(key))
-}
-
 // aggregateFunctions are the aggregate functions of the query language
 // (l8ql), whose results it names "<function><Field>": sum(age) → "sumAge",
 // sum(salary.amount) → "sumSalary.amount".
@@ -293,39 +282,43 @@ func aggregateField(key string) string {
 	return key
 }
 
-// pathMasked reports whether a field path of md ("salary.amount",
-// "base_salary") goes through an AIMask field. Names are matched as the query
-// language does: case-insensitively, with or without underscores.
-func pathMasked(md protoreflect.MessageDescriptor, path string) bool {
+// pathMasked reports whether a field path of node ("salary.amount",
+// "base_salary") goes through an aimask field.
+func pathMasked(node *l8reflect.L8Node, path string) bool {
 	if path == "" || path == "*" {
 		return false
 	}
 	for _, part := range strings.Split(path, ".") {
-		if md == nil {
+		name, attr := attributeOf(node, part)
+		if attr == nil {
 			return false
 		}
-		fd := looseField(md, part)
-		if fd == nil {
-			return false
-		}
-		if IsMasked(fd) {
+		if isMasked(node, name) {
 			return true
 		}
-		md = fd.Message()
+		node = attr
 	}
 	return false
 }
 
-func looseField(md protoreflect.MessageDescriptor, name string) protoreflect.FieldDescriptor {
-	want := loose(name)
-	fields := md.Fields()
-	for i := 0; i < fields.Len(); i++ {
-		fd := fields.Get(i)
-		if loose(string(fd.Name())) == want || loose(fd.JSONName()) == want {
-			return fd
+// attributeOf returns the attribute of node, and its Go field name, that a
+// JSON key or a query field names. Names are matched as the query language
+// does: case-insensitively, with or without underscores, so "string_data",
+// "stringData" and "StringData" are the same field.
+func attributeOf(node *l8reflect.L8Node, key string) (string, *l8reflect.L8Node) {
+	if node == nil || node.Attributes == nil {
+		return "", nil
+	}
+	if attr, ok := node.Attributes[key]; ok {
+		return key, attr
+	}
+	want := loose(key)
+	for name, attr := range node.Attributes {
+		if loose(name) == want {
+			return name, attr
 		}
 	}
-	return nil
+	return "", nil
 }
 
 func loose(name string) string {

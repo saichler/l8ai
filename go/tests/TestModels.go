@@ -23,7 +23,7 @@ import (
 )
 
 // The application model the agent's tools use in the tests: TestEmployee
-// (l8aitest), with (l8ai.AIMask) fields, served from memory by an l8services
+// (l8aitest), with (l8reflect.aimask) fields, served from memory by an l8services
 // BaseService, as an application's service would serve it.
 const (
 	testEmpService = "TestEmp"

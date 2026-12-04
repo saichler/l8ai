@@ -65,7 +65,7 @@ func NewAgent(settings *Settings, vnic ifs.IVNic, c *catalog.Catalog, factory *l
 	executor.RegisterFileTypes(vnic.Resources().Registry())
 	return &Agent{settings: settings, vnic: vnic, catalog: c,
 		exec:    executor.New(vnic, c, settings.ToolTimeoutSeconds),
-		factory: factory, masks: masking.RegistryResolver(vnic.Resources().Registry()),
+		factory: factory, masks: masking.NodeResolver(vnic.Resources()),
 		secret: secret, web: web,
 		slots:   make(chan struct{}, settings.MaxConcurrentTurns),
 		running: make(map[string]bool), compacting: make(map[string]bool)}

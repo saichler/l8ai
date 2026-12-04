@@ -14,7 +14,7 @@
  */
 
 // Test models for the l8ai end-to-end tests (go/tests), as l8types keeps its
-// own in testtypes: a Prime Object with (l8ai.AIMask) annotations and nested,
+// own in testtypes: a Prime Object with (l8reflect.aimask) annotations and nested,
 // repeated and map fields, for the agent's masking and CSV export.
 
 syntax = "proto3";
@@ -24,7 +24,7 @@ package l8aitest;
 option go_package = "./types/l8aitest";
 
 import "api.proto";
-import "aimask.proto";
+import "decorators.proto";
 
 enum TestEmployeeStatus {
   TEST_EMPLOYEE_STATUS_UNSPECIFIED = 0;
@@ -46,20 +46,20 @@ message TestDeviceInfo {
 
 message TestContact {
   string kind = 1;
-  string value = 2 [(l8ai.AIMask) = true];
+  string value = 2 [(l8reflect.aimask) = true];
 }
 
 // Prime Object.
 message TestEmployee {
   string employee_id = 1;
   string name = 2;
-  string national_id = 3 [(l8ai.AIMask) = true];
-  TestMoney salary = 4 [(l8ai.AIMask) = true];
+  string national_id = 3 [(l8reflect.aimask) = true];
+  TestMoney salary = 4 [(l8reflect.aimask) = true];
   TestDeviceInfo device_info = 5;
-  repeated string emails = 6 [(l8ai.AIMask) = true];
+  repeated string emails = 6 [(l8reflect.aimask) = true];
   map<string, TestContact> contacts = 7;
   TestMoney bonus = 8;
-  int64 age = 9 [(l8ai.AIMask) = true];
+  int64 age = 9 [(l8reflect.aimask) = true];
   TestEmployeeStatus status = 10;
   repeated string tags = 11;
 }

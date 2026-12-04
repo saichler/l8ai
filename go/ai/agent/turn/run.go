@@ -166,10 +166,14 @@ func (this *Agent) toolLoop(ctx context.Context, r *turnRun, req *llm.Request,
 			}
 			result := llm.ToolResultContent{Type: "tool_result", ToolUseID: block.ID}
 			out, model, err := execute(block.Name, unmaskInput(r.masker, block.Name, string(block.Input)))
+			if err == nil {
+				// A result that can't be masked is not sent: the LLM gets the error.
+				out, err = r.masker.MaskJSON(out, model)
+			}
 			if err != nil {
 				result.Content, result.IsError = "Error: "+err.Error(), true
 			} else {
-				result.Content = truncate(r.masker.MaskJSON(out, model), maxResult)
+				result.Content = truncate(out, maxResult)
 			}
 			results = append(results, result)
 		}

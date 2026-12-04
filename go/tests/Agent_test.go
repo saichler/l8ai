@@ -297,7 +297,7 @@ func maskToken(result, key string) string {
 	return result[start : start+end+1]
 }
 
-// Only (l8ai.AIMask) fields of a tool result reach the LLM masked (a field
+// Only (l8reflect.aimask) fields of a tool result reach the LLM masked (a field
 // that only looks sensitive does not); the LLM's answer quoting a token
 // reaches the user with the value; a token in a tool's input is restored to
 // the value, so a query by a masked value finds the record.

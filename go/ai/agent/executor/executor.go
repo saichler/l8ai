@@ -65,8 +65,9 @@ func New(vnic ifs.IVNic, c *catalog.Catalog, timeoutSeconds int) *Executor {
 	return &Executor{vnic: vnic, catalog: c, timeout: timeoutSeconds}
 }
 
-// Execute runs one tool call and returns the result and the model it is about
-// (used to classify the result's fields for masking).
+// Execute runs one tool call and returns the result and the model whose
+// records it holds (used to mask the result's fields), or "" when it holds no
+// record values.
 func (this *Executor) Execute(name, input string, call *Call) (string, string, error) {
 	args := map[string]interface{}{}
 	if err := json.Unmarshal([]byte(input), &args); err != nil {
@@ -81,7 +82,8 @@ func (this *Executor) Execute(name, input string, call *Call) (string, string, e
 		if err != nil {
 			return "", "", err
 		}
-		return schema.DescribeModel(this.vnic.Resources(), entry.Model), entry.Model, nil
+		// A schema in plain text, with no record values: about no model.
+		return schema.DescribeModel(this.vnic.Resources(), entry.Model), "", nil
 	case tools.Query:
 		query, _ := args["query"].(string)
 		return this.query(query, call)
