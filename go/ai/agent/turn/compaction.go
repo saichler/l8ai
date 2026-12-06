@@ -58,7 +58,7 @@ func (this *Agent) compact(ctx context.Context, r *turnRun) {
 	if len(chunk) == 0 {
 		return
 	}
-	user := "Current summary:\n" + r.masker.MaskText(r.header.Summary) +
+	user := "Current summary:\n" + r.masker.MaskMessage(convctx.SummaryMessageId, r.header.Summary) +
 		"\n\nNext part of the conversation:\n" + convctx.Transcript(chunk, r.masker)
 	resp, err := r.client.Send(ctx, &llm.Request{System: compactionPrompt,
 		Messages: []llm.Message{{Role: "user", Content: user}}, MaxTokens: this.settings.Chat.MaxOutputTokens})

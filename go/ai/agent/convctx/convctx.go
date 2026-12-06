@@ -80,12 +80,16 @@ func Messages(tail []*l8ai.ChatMessage, masker *masking.Masker, strip func(strin
 	return result
 }
 
+// SummaryMessageId is the masking-cache key of a conversation's summary; the
+// cache also keys on the text, so a new summary is masked again.
+const SummaryMessageId = "~summary"
+
 // SummaryContext renders the masked summary for the request's Context part.
 func SummaryContext(summary string, masker *masking.Masker) string {
 	if strings.TrimSpace(summary) == "" {
 		return ""
 	}
-	return "Summary of the earlier part of this conversation:\n" + masker.MaskText(summary)
+	return "Summary of the earlier part of this conversation:\n" + masker.MaskMessage(SummaryMessageId, summary)
 }
 
 // TailTokens estimates the tokens of the tail.
@@ -125,7 +129,7 @@ func Transcript(messages []*l8ai.ChatMessage, masker *masking.Masker) string {
 		}
 		buff.WriteString(who)
 		buff.WriteString(": ")
-		buff.WriteString(masker.MaskText(m.Body))
+		buff.WriteString(masker.MaskMessage(m.MessageId, m.Body))
 		buff.WriteString("\n\n")
 	}
 	return buff.String()
