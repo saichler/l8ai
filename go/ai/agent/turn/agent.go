@@ -51,6 +51,7 @@ type Agent struct {
 	masks    masking.Resolver
 	secret   []byte
 	web      *tools.Web
+	masked   *masking.TextCache // the conversations' messages, masked once
 
 	slots chan struct{} // MaxConcurrentTurns
 
@@ -66,7 +67,7 @@ func NewAgent(settings *Settings, vnic ifs.IVNic, c *catalog.Catalog, factory *l
 	return &Agent{settings: settings, vnic: vnic, catalog: c,
 		exec:    executor.New(vnic, c, settings.ToolTimeoutSeconds),
 		factory: factory, masks: masking.NodeResolver(vnic.Resources()),
-		secret: secret, web: web,
+		secret: secret, web: web, masked: masking.NewTextCache(0),
 		slots:   make(chan struct{}, settings.MaxConcurrentTurns),
 		running: make(map[string]bool), compacting: make(map[string]bool)}
 }

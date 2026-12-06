@@ -96,6 +96,7 @@ func (this *Agent) run(t *l8ai.ChatAgentTurn, source, aaaId string) {
 	r.tail = convctx.Tail(messages)
 	inlineAttachments(r.tail, aaaId, this.download)
 	r.masker = masking.NewMasker(this.masks, this.secret, t.ConversationId)
+	r.masker.UseCache(this.masked)
 
 	text := ""
 	mode, question := parsePrefix(lastUserText(r.tail))

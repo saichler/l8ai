@@ -66,7 +66,7 @@ func Messages(tail []*l8ai.ChatMessage, masker *masking.Masker, strip func(strin
 		} else if strip != nil {
 			text = strip(text)
 		}
-		text = masker.MaskText(text)
+		text = masker.MaskMessage(m.MessageId, text)
 		if n := len(result); n > 0 && result[n-1].Role == role {
 			result[n-1].Content = result[n-1].Content.(string) + "\n\n" + text
 			continue

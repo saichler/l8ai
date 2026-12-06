@@ -101,6 +101,7 @@ type Masker struct {
 
 	mtx    sync.Mutex
 	values map[string]interface{} // token → value
+	cache  *TextCache             // masked messages kept across turns (UseCache)
 }
 
 func NewMasker(resolve Resolver, secret []byte, conversationId string) *Masker {
@@ -110,6 +111,11 @@ func NewMasker(resolve Resolver, secret []byte, conversationId string) *Masker {
 
 // token returns the deterministic token of a value and records it for unmasking.
 func (this *Masker) token(prefix string, value interface{}) string {
+	return this.tokenInto(prefix, value, nil)
+}
+
+// tokenInto is token, also recording the token in rec when rec is not nil.
+func (this *Masker) tokenInto(prefix string, value interface{}, rec map[string]interface{}) string {
 	mac := hmac.New(sha256.New, this.secret)
 	mac.Write([]byte(this.conversationId + "|" + canonical(value)))
 	sum := base32.StdEncoding.EncodeToString(mac.Sum(nil))
@@ -117,16 +123,24 @@ func (this *Masker) token(prefix string, value interface{}) string {
 	this.mtx.Lock()
 	this.values[token] = value
 	this.mtx.Unlock()
+	if rec != nil {
+		rec[token] = value
+	}
 	return token
 }
 
 // MaskText masks the obvious sensitive patterns of free text (user and
 // assistant messages, summaries): SSNs, money amounts, emails and phones.
 func (this *Masker) MaskText(text string) string {
-	text = ssnRegex.ReplaceAllStringFunc(text, func(m string) string { return this.token("MASK", m) })
-	text = moneyRegex.ReplaceAllStringFunc(text, func(m string) string { return this.token("MONEY", m) })
-	text = emailRegex.ReplaceAllStringFunc(text, func(m string) string { return this.token("NAME", m) })
-	return phoneRegex.ReplaceAllStringFunc(text, func(m string) string { return this.token("NAME", m) })
+	return this.maskText(text, nil)
+}
+
+// maskText is MaskText, recording the tokens it makes in rec (if not nil).
+func (this *Masker) maskText(text string, rec map[string]interface{}) string {
+	text = ssnRegex.ReplaceAllStringFunc(text, func(m string) string { return this.tokenInto("MASK", m, rec) })
+	text = moneyRegex.ReplaceAllStringFunc(text, func(m string) string { return this.tokenInto("MONEY", m, rec) })
+	text = emailRegex.ReplaceAllStringFunc(text, func(m string) string { return this.tokenInto("NAME", m, rec) })
+	return phoneRegex.ReplaceAllStringFunc(text, func(m string) string { return this.tokenInto("NAME", m, rec) })
 }
 
 // MaskJSON masks the aimask fields of a tool result about model (a record, a
