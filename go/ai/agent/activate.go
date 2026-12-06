@@ -37,7 +37,7 @@ var _ ifs.IServiceMessageHandler = (*turn.Service)(nil)
 // Defaults of AgentConfig.
 const (
 	DefaultMaxToolCalls       = 10
-	DefaultMaxConcurrentTurns = 64
+	DefaultMaxConcurrentTurns = 1024
 	DefaultToolTimeoutSeconds = 30
 	catalogRefreshEvery       = 30 * time.Second
 )
