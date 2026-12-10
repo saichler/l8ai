@@ -26,10 +26,13 @@ import (
 
 // The agent reads a conversation through the router with the requester's
 // session, like the requester's browser; the owner instance is the source of
-// truth, so any agent instance can serve any turn (assessment §3.3).
+// truth, so any agent instance can serve any turn (assessment §3.3). The read
+// goes to the nearest router replica, not the leader: every replica holds the
+// whole index and routes a read itself, and sending every turn's reads to the
+// leader made it carry most of the routing.
 
 func (this *Agent) routerGet(service, query, aaaId string) ([]interface{}, error) {
-	resp := this.vnic.LeaderRequest(service, aicommon.ServiceArea, ifs.GET, query,
+	resp := this.vnic.ProximityRequest(service, aicommon.ServiceArea, ifs.GET, query,
 		this.settings.Chat.ReadTimeoutSeconds, aaaId)
 	if resp == nil {
 		return nil, errors.New("no response from " + service)
