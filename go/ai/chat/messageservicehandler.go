@@ -17,6 +17,7 @@ package chat
 
 import (
 	"sync"
+	"time"
 
 	"github.com/saichler/l8srlz/go/serialize/object"
 	"github.com/saichler/l8types/go/ifs"
@@ -39,12 +40,39 @@ func (this *ChatMessageServiceHandler) Activate(sla *ifs.ServiceLevelAgreement, 
 // PostMessage handles a create: a user's message from the router, or Tanto's
 // reply from a ChatAgent instance.
 func (this *ChatMessageServiceHandler) PostMessage(pb ifs.IElements, vnic ifs.IVNic, msg *ifs.Message) ifs.IElements {
-	return this.inst.messages.postMessage(pb, vnic, msg)
+	start := time.Now()
+	resp := this.inst.messages.postMessage(pb, vnic, msg)
+	logSlowHandle(vnic, "post", msg, start, resp)
+	return resp
 }
 
 // GetMessage handles a read from the router.
 func (this *ChatMessageServiceHandler) GetMessage(pb ifs.IElements, vnic ifs.IVNic, msg *ifs.Message) ifs.IElements {
-	return this.inst.messages.getMessage(pb, vnic, msg)
+	start := time.Now()
+	resp := this.inst.messages.getMessage(pb, vnic, msg)
+	logSlowHandle(vnic, "get", msg, start, resp)
+	return resp
+}
+
+// slowHandleThreshold is how long handling one message may take before
+// logSlowHandle logs it. A write from the router is not a request: it is
+// handled on the vnic's single non-request goroutine, so a slow one delays
+// every write behind it.
+const slowHandleThreshold = 2 * time.Second
+
+// logSlowHandle logs a message that took longer than slowHandleThreshold to
+// handle, with whether it was a request and where it came from.
+func logSlowHandle(vnic ifs.IVNic, kind string, msg *ifs.Message, start time.Time, resp ifs.IElements) {
+	took := time.Since(start)
+	if took < slowHandleThreshold {
+		return
+	}
+	errText := ""
+	if resp != nil && resp.Error() != nil {
+		errText = " error: " + resp.Error().Error()
+	}
+	vnic.Resources().Logger().Warning("chat: SLOW ", kind, " ", msg.ServiceName(), " request=", msg.Request(),
+		" from ", msg.Source(), " took ", took.Milliseconds(), "ms", errText)
 }
 
 // PutMessage, PatchMessage and DeleteMessage are rejected: messages are

@@ -19,6 +19,7 @@ import (
 	"errors"
 	"runtime/debug"
 	"sync"
+	"time"
 
 	aicommon "github.com/saichler/l8ai/go/ai/common"
 	"github.com/saichler/l8srlz/go/serialize/object"
@@ -92,10 +93,14 @@ func (this *Router) routeWrite(publicService, instanceService string, action ifs
 		return object.NewError("router: ConversationId is required")
 	}
 	aaaId := msg.AAAId()
+	start := time.Now()
 	owner := this.ownerOf(conversationId)
+	lookup := time.Since(start)
 	if owner == "" {
 		if leader := this.forwardTarget(msg); leader != "" {
-			return this.vnic.Request(leader, publicService, aicommon.ServiceArea, action, elem, this.cfg.ReadTimeoutSeconds, aaaId)
+			resp := this.vnic.Request(leader, publicService, aicommon.ServiceArea, action, elem, this.cfg.ReadTimeoutSeconds, aaaId)
+			this.logSlow("write", publicService, conversationId, "leader "+leader, start, lookup, resp)
+			return resp
 		}
 		if !create {
 			return object.NewError("router: unknown conversation " + conversationId)
@@ -105,6 +110,7 @@ func (this *Router) routeWrite(publicService, instanceService string, action ifs
 		}
 	}
 	this.unicast(owner, instanceService, action, elem, aaaId)
+	this.logSlow("write", publicService, conversationId, "owner "+owner, start, lookup, nil)
 	return accepted()
 }
 
@@ -112,14 +118,40 @@ func (this *Router) routeWrite(publicService, instanceService string, action ifs
 // ReadTimeoutSeconds (plan §4.2).
 func (this *Router) routeRead(publicService, instanceService, conversationId string, pq *l8api.L8Query, msg *ifs.Message) ifs.IElements {
 	aaaId := msg.AAAId()
+	start := time.Now()
 	owner := this.ownerOf(conversationId)
+	lookup := time.Since(start)
 	if owner == "" {
 		if leader := this.forwardTarget(msg); leader != "" {
-			return this.vnic.Request(leader, publicService, aicommon.ServiceArea, ifs.GET, pq, this.cfg.ReadTimeoutSeconds, aaaId)
+			resp := this.vnic.Request(leader, publicService, aicommon.ServiceArea, ifs.GET, pq, this.cfg.ReadTimeoutSeconds, aaaId)
+			this.logSlow("read", publicService, conversationId, "leader "+leader, start, lookup, resp)
+			return resp
 		}
 		return object.NewError("router: unknown conversation " + conversationId)
 	}
-	return this.vnic.Request(owner, instanceService, aicommon.ServiceArea, ifs.GET, pq, this.cfg.ReadTimeoutSeconds, aaaId)
+	resp := this.vnic.Request(owner, instanceService, aicommon.ServiceArea, ifs.GET, pq, this.cfg.ReadTimeoutSeconds, aaaId)
+	this.logSlow("read", publicService, conversationId, "owner "+owner, start, lookup, resp)
+	return resp
+}
+
+// slowRouteThreshold is how long a routed read or write may take before
+// logSlow logs it.
+const slowRouteThreshold = 3 * time.Second
+
+// logSlow logs a routed read or write that took longer than
+// slowRouteThreshold: where it went, how long the owner lookup took, the
+// total, and the error if the answer was one.
+func (this *Router) logSlow(kind, service, conversationId, target string, start time.Time, lookup time.Duration, resp ifs.IElements) {
+	total := time.Since(start)
+	if total < slowRouteThreshold {
+		return
+	}
+	errText := ""
+	if resp != nil && resp.Error() != nil {
+		errText = " error: " + resp.Error().Error()
+	}
+	this.vnic.Resources().Logger().Warning("router: SLOW ", kind, " ", service, " conv ", conversationId,
+		" to ", target, " lookup ", lookup.Milliseconds(), "ms total ", total.Milliseconds(), "ms", errText)
 }
 
 // forwardTarget returns the leader to hand a request to, or "" when this
