@@ -393,10 +393,10 @@ func exportScript(args map[string]interface{}) func(stubRequest) stubAnswer {
 	}
 }
 
-// An export without columns takes the model's fields, one nested level
-// flattened, lists and maps skipped; it carries the values the user reads,
-// escapes commas and quotes, leaves missing values empty, and gets a safe,
-// typed file name.
+// An export without columns takes the flattened model: nested fields as dot
+// paths, lists of primitives as one cell, maps of objects skipped; it carries
+// the values the user reads, escapes commas and quotes, leaves missing values
+// empty, and gets a safe, typed file name.
 func TestAgentExportsDefaultColumns(t *testing.T) {
 	llm.use(exportScript(map[string]interface{}{"query": "select * from TestEmployee sort-by employeeId",
 		"file_name": "../../tmp/employees.csv"}))
@@ -408,7 +408,7 @@ func TestAgentExportsDefaultColumns(t *testing.T) {
 	}
 	header := strings.Join(rows[0], ",")
 	want := "employeeId,name,nationalId,salary.amount,salary.currencyCode,deviceInfo.hostname,deviceInfo.gpuCount," +
-		"deviceInfo.ssn,bonus.amount,bonus.currencyCode,age,status"
+		"deviceInfo.ssn,emails,bonus.amount,bonus.currencyCode,age,status,tags"
 	if header != want {
 		t.Fatalf("header\n%s\nwant\n%s", header, want)
 	}
@@ -418,15 +418,15 @@ func TestAgentExportsDefaultColumns(t *testing.T) {
 	}
 }
 
-// Explicit columns are exported in order, a list as JSON; the query's limit
-// caps the rows and its page clause is dropped.
+// Explicit columns are exported in order, a list as one [a,b] cell; the
+// query's limit caps the rows and its page clause is dropped.
 func TestAgentExportsColumnsAndDropsPaging(t *testing.T) {
 	llm.use(exportScript(map[string]interface{}{"query": "select * from TestEmployee sort-by employeeId limit 2 page 1",
 		"columns": []string{"employeeId", "name", "tags"}, "file_name": "tags.csv"}))
 	conv := newTantoConversation(t)
 	_, reply := askAndWait(t, conv, "export tags", 1)
 	_, rows := csvRows(t, reply)
-	want := [][]string{{"employeeId", "name", "tags"}, {"e1", `Smith, "Jo"`, `["a","b"]`}, {"e2", "Lee", ""}}
+	want := [][]string{{"employeeId", "name", "tags"}, {"e1", `Smith, "Jo"`, "[a,b]"}, {"e2", "Lee", ""}}
 	if len(rows) != len(want) {
 		t.Fatalf("rows %q, want %q", rows, want)
 	}

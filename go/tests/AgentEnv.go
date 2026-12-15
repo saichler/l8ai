@@ -29,6 +29,7 @@ import (
 	"github.com/saichler/l8ai/go/ai/agent/executor"
 	aicommon "github.com/saichler/l8ai/go/ai/common"
 	"github.com/saichler/l8ai/go/types/l8ai"
+	"github.com/saichler/l8services/go/services/csvexport"
 	"github.com/saichler/l8services/go/services/filestore"
 	"github.com/saichler/l8types/go/ifs"
 	"github.com/saichler/l8types/go/types/l8api"
@@ -204,7 +205,7 @@ func toolCall(name string, args map[string]interface{}) stubToolCall {
 	return call
 }
 
-// startAgent starts the stub LLM, a FileStore and a ChatAgent on the topology.
+// startAgent starts the stub LLM, a FileStore, a CsvExport and a ChatAgent on the topology.
 func (this *chatEnv) startAgent(cfg *aicommon.ChatConfig) {
 	llm.serve(stubMain)
 	llm.serve(stubFallback)
@@ -215,6 +216,9 @@ func (this *chatEnv) startAgent(cfg *aicommon.ChatConfig) {
 	executor.RegisterFileTypes(this.client.Resources().Registry())
 	filestore.SetStorageRoot(dir)
 	filestore.Activate(topo.VnicByVnetNum(3, 3))
+	// As in probler, the CsvExport node knows the models it exports.
+	registerTestTypes(topo.VnicByVnetNum(3, 3).Resources())
+	csvexport.Activate(topo.VnicByVnetNum(3, 3))
 	activateTestEmployees(topo.VnicByVnetNum(2, 3))
 	registerTestTypes(this.client.Resources())
 	agent.ActivateAgent(agent.AgentConfig{

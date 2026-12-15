@@ -16,7 +16,6 @@
 package executor
 
 import (
-	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -31,38 +30,39 @@ import (
 	"github.com/saichler/l8ai/go/types/l8ai"
 	"github.com/saichler/l8types/go/ifs"
 	"github.com/saichler/l8types/go/types/l8api"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // Files Tanto makes are stored through the FileStore service as the user,
 // like a file the user attaches, and attached to Tanto's answer.
 const (
-	fileStoreService = "FileStore"
-	fileStoreArea    = byte(0)
-	maxFileBytes     = 5 * 1024 * 1024 // the file store's limit
-	maxExportRows    = 10000
-	exportPageSize   = 500
+	fileStoreService    = "FileStore"
+	fileStoreArea       = byte(0)
+	csvExportService    = "CsvExport"
+	csvExportArea       = byte(0)
+	maxFileBytes        = 5 * 1024 * 1024 // the file store's limit
+	maxExportRows       = 10000
+	exportTimeoutFactor = 4 // an export's request may take this many tool timeouts (30s -> 120s)
 )
 
 var (
 	limitClauseRe = regexp.MustCompile(`(?i)\s+limit\s+(\d+)`)
-	pageClauseRe  = regexp.MustCompile(`(?i)\s+page\s+\d+`)
+	selectListRe  = regexp.MustCompile(`(?i)^\s*select\s+.+?\s+from\s+`)
 	fileNameRe    = regexp.MustCompile(`[^A-Za-z0-9._ -]+`)
 )
 
-// RegisterFileTypes registers the FileStore messages the agent sends and
-// decodes.
+// RegisterFileTypes registers the FileStore and CsvExport messages the agent
+// sends and decodes.
 func RegisterFileTypes(registry ifs.IRegistry) {
 	registry.Register(&l8api.L8FileUploadRequest{})
 	registry.Register(&l8api.L8FileUploadResponse{})
 	registry.Register(&l8api.L8FileDownloadRequest{})
 	registry.Register(&l8api.L8FileDownloadResponse{})
+	registry.Register(&l8api.L8CsvExportRequest{})
+	registry.Register(&l8api.L8CsvExportResponse{})
 }
 
-// exportCSV runs the query as the user over every page of its results and
-// attaches them as a CSV file. The rows never go through the model: it gets
+// exportCSV exports the query's records through the CsvExport service, as the
+// user, and attaches the CSV. The rows never go through the model: it gets
 // the file's name, row count and columns.
 func (this *Executor) exportCSV(args map[string]interface{}, call *Call) (string, string, error) {
 	query, _ := args["query"].(string)
@@ -77,65 +77,42 @@ func (this *Executor) exportCSV(args map[string]interface{}, call *Call) (string
 	if err != nil {
 		return "", "", err
 	}
-	md := this.descriptor(entry.Model)
-	if md == nil {
-		return "", "", fmt.Errorf("model %s cannot be exported", entry.Model)
+	// The tool's columns become the query's select list.
+	if columns := stringList(args["columns"]); len(columns) > 0 {
+		query = selectListRe.ReplaceAllString(query, "select "+strings.Join(columns, ",")+" from ")
 	}
-	columns := stringList(args["columns"])
-	if len(columns) == 0 {
-		columns = defaultColumns(md)
-	}
-
-	wanted := maxExportRows
-	if lm := limitClauseRe.FindStringSubmatch(query); lm != nil {
-		if n, err := strconv.Atoi(lm[1]); err == nil && n > 0 && n < wanted {
-			wanted = n
-		}
-	}
-	base := strings.TrimSpace(pageClauseRe.ReplaceAllString(limitClauseRe.ReplaceAllString(query, ""), ""))
-
-	records := make([]map[string]interface{}, 0)
-	for page := 0; len(records) < wanted; page++ {
-		q := fmt.Sprintf("%s limit %d page %d", base, exportPageSize, page)
-		resp := this.vnic.LeaderRequest(entry.Service, byte(entry.Area), ifs.GET, q, this.timeout, call.AaaId)
-		if resp == nil {
-			return "", "", errors.New("no response from the service")
-		}
-		if resp.Error() != nil {
-			return "", "", resp.Error()
-		}
-		items := resp.Elements()
-		for _, item := range items {
-			msg, ok := item.(proto.Message)
-			if !ok || msg == nil {
-				continue
-			}
-			if len(records) == wanted {
-				break
-			}
-			rec, err := recordJSON(msg)
-			if err != nil {
-				return "", "", err
-			}
-			records = append(records, rec)
-		}
-		if len(items) < exportPageSize {
-			break
-		}
+	// At most maxExportRows, unless the query asks for fewer.
+	if lm := limitClauseRe.FindStringSubmatch(query); lm == nil {
+		query = strings.TrimSpace(query) + " limit " + strconv.Itoa(maxExportRows)
+	} else if n, err := strconv.Atoi(lm[1]); err != nil || n <= 0 || n > maxExportRows {
+		query = limitClauseRe.ReplaceAllString(query, " limit "+strconv.Itoa(maxExportRows))
 	}
 
-	data, err := writeCSV(columns, records)
-	if err != nil {
-		return "", "", err
+	req := &l8api.L8CsvExportRequest{ModelType: entry.Model, ServiceName: entry.Service,
+		ServiceArea: int32(entry.Area), Query: &l8api.L8Query{Text: query, AaaId: call.AaaId}}
+	// One export reads every page of the records, so it gets more time than one read.
+	resp := this.vnic.ProximityRequest(csvExportService, csvExportArea, ifs.POST, req,
+		this.timeout*exportTimeoutFactor, call.AaaId)
+	if resp == nil {
+		return "", "", errors.New("no response from the CSV export service")
 	}
+	if resp.Error() != nil {
+		return "", "", resp.Error()
+	}
+	out, ok := resp.Element().(*l8api.L8CsvExportResponse)
+	if !ok || out == nil {
+		return "", "", errors.New("unexpected CSV export response")
+	}
+
+	header, _ := csv.NewReader(strings.NewReader(out.CsvData)).Read()
 	name := fileName(stringArg(args, "file_name"), entry.Model, ".csv")
-	file, err := this.store(name, "text/csv", data, call)
+	file, err := this.store(name, "text/csv", []byte(out.CsvData), call)
 	if err != nil {
 		return "", "", err
 	}
-	out, _ := json.Marshal(map[string]interface{}{"file": file.FileName, "rows": len(records), "columns": columns,
-		"truncated_at_max_rows": len(records) == maxExportRows, "attached": true})
-	return string(out), "", nil
+	result, _ := json.Marshal(map[string]interface{}{"file": file.FileName, "rows": out.RowCount, "columns": header,
+		"truncated_at_max_rows": out.RowCount == maxExportRows, "attached": true})
+	return string(result), "", nil
 }
 
 // createFile attaches text Tanto wrote (a report, a summary) as a file.
@@ -180,111 +157,6 @@ func (this *Executor) store(name, mimeType string, data []byte, call *Call) (*l8
 		Checksum: up.Checksum}
 	call.Files = append(call.Files, a)
 	return a, nil
-}
-
-func (this *Executor) descriptor(model string) protoreflect.MessageDescriptor {
-	info, err := this.vnic.Resources().Registry().Info(model)
-	if err != nil || info == nil {
-		return nil
-	}
-	instance, err := info.NewInstance()
-	if err != nil {
-		return nil
-	}
-	msg, ok := instance.(proto.Message)
-	if !ok {
-		return nil
-	}
-	return msg.ProtoReflect().Descriptor()
-}
-
-// defaultColumns are a record's own scalar fields and the scalar fields of
-// its (non-repeated) sub-messages, one level deep, in declaration order.
-// Lists and maps are left out.
-func defaultColumns(md protoreflect.MessageDescriptor) []string {
-	columns := make([]string, 0)
-	fields := md.Fields()
-	for i := 0; i < fields.Len(); i++ {
-		fd := fields.Get(i)
-		if fd.IsList() || fd.IsMap() {
-			continue
-		}
-		if fd.Message() == nil {
-			columns = append(columns, fd.JSONName())
-			continue
-		}
-		sub := fd.Message().Fields()
-		for j := 0; j < sub.Len(); j++ {
-			sf := sub.Get(j)
-			if !sf.IsList() && !sf.IsMap() && sf.Message() == nil {
-				columns = append(columns, fd.JSONName()+"."+sf.JSONName())
-			}
-		}
-	}
-	return columns
-}
-
-func recordJSON(msg proto.Message) (map[string]interface{}, error) {
-	raw, err := protojson.Marshal(msg)
-	if err != nil {
-		return nil, err
-	}
-	rec := map[string]interface{}{}
-	if err := json.Unmarshal(raw, &rec); err != nil {
-		return nil, err
-	}
-	return rec, nil
-}
-
-// writeCSV writes a header row and one row per record; a column is a field
-// path ("deviceInfo.vendor"), a missing value is empty, a list or object is
-// written as JSON.
-func writeCSV(columns []string, records []map[string]interface{}) ([]byte, error) {
-	buff := &bytes.Buffer{}
-	w := csv.NewWriter(buff)
-	if err := w.Write(columns); err != nil {
-		return nil, err
-	}
-	row := make([]string, len(columns))
-	for _, rec := range records {
-		for i, col := range columns {
-			row[i] = cell(valueAt(rec, col))
-		}
-		if err := w.Write(row); err != nil {
-			return nil, err
-		}
-	}
-	w.Flush()
-	return buff.Bytes(), w.Error()
-}
-
-func valueAt(rec map[string]interface{}, path string) interface{} {
-	var v interface{} = rec
-	for _, part := range strings.Split(path, ".") {
-		m, ok := v.(map[string]interface{})
-		if !ok {
-			return nil
-		}
-		if v, ok = m[part]; !ok {
-			return nil
-		}
-	}
-	return v
-}
-
-func cell(v interface{}) string {
-	switch t := v.(type) {
-	case nil:
-		return ""
-	case string:
-		return t
-	case bool:
-		return strconv.FormatBool(t)
-	case float64:
-		return strconv.FormatFloat(t, 'f', -1, 64)
-	}
-	raw, _ := json.Marshal(v)
-	return string(raw)
 }
 
 // fileName makes a safe file name with an extension.
