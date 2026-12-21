@@ -85,9 +85,13 @@ type oaiResponse struct {
 
 func (this *openAI) Send(ctx context.Context, req *Request) (*Response, error) {
 	body := &oaiRequest{Model: this.model, MaxTokens: req.MaxTokens,
-		Messages: toOpenAIMessages(joinSystem(req.System, req.Context), req.Messages), Tools: toOpenAITools(req.Tools)}
-	if req.NoTools && len(req.Tools) > 0 {
-		body.ToolChoice = "none"
+		Messages: toOpenAIMessages(joinSystem(req.System, req.Context), req.Messages)}
+	// A model that is made to answer with text must not see the tools at all.
+	// tool_choice "none" is not honoured by the reasoning models: a model that
+	// still wants a tool writes the call as text (muse: "to=web_search<|message|>"),
+	// which the server either returns to the user as the answer or rejects with a 500.
+	if !req.NoTools {
+		body.Tools = toOpenAITools(req.Tools)
 	}
 	data, err := json.Marshal(body)
 	if err != nil {
