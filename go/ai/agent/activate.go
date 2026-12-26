@@ -24,6 +24,7 @@ import (
 
 	"github.com/saichler/l8ai/go/ai/agent/catalog"
 	"github.com/saichler/l8ai/go/ai/agent/llm"
+	"github.com/saichler/l8ai/go/ai/agent/modelsync"
 	"github.com/saichler/l8ai/go/ai/agent/tools"
 	"github.com/saichler/l8ai/go/ai/agent/turn"
 	aicommon "github.com/saichler/l8ai/go/ai/common"
@@ -135,6 +136,7 @@ func ActivateAgent(cfg AgentConfig, vnic ifs.IVNic) *turn.Agent {
 	}
 
 	go refresh(vnic, c, factory, cfg.LlmRequestsPerMinute)
+	go syncModels(vnic, endpoints)
 	return a
 }
 
@@ -151,6 +153,15 @@ func refresh(vnic ifs.IVNic, c *catalog.Catalog, factory *llm.Factory, quotaPerM
 		}
 		time.Sleep(catalogRefreshEvery)
 		c.Refresh()
+	}
+}
+
+// syncModels keeps the LLM providers and profiles on the models actually
+// served. It waits first: the provider records arrive after activation.
+func syncModels(vnic ifs.IVNic, endpoints *llm.Endpoints) {
+	for {
+		time.Sleep(catalogRefreshEvery)
+		modelsync.Sync(context.Background(), vnic, endpoints)
 	}
 }
 
