@@ -17,10 +17,12 @@ package tests
 
 import (
 	"encoding/csv"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	aicommon "github.com/saichler/l8ai/go/ai/common"
 	"github.com/saichler/l8ai/go/types/l8ai"
 )
 
@@ -71,6 +73,9 @@ func TestAgentCreatesFile(t *testing.T) {
 		reply.Attachments[0].StoragePath == "" {
 		t.Fatalf("Tanto's reply with the file: %+v", reply)
 	}
+	if got := string(fileOf(t, reply).Content); got != "# Report\nAll good." {
+		t.Fatalf("the file has %q", got)
+	}
 }
 
 // askAndWait asks Tanto and returns the LLM request that answered it and
@@ -91,13 +96,17 @@ func askAndWait(t *testing.T, conv, body string, after int64, attachments ...*l8
 	return reqs[len(reqs)-1], reply
 }
 
-func mustUpload(t *testing.T, conv, name, mimeType string, data []byte) *l8ai.ChatAttachment {
+// fileOf reads the only file of a message, as the user downloads it.
+func fileOf(t *testing.T, m *l8ai.ChatMessage) *l8ai.ChatAttachment {
 	t.Helper()
-	a, err := env.upload(sessionOp, conv, name, mimeType, data)
+	read, err := env.readMessage(sessionOp, m.ConversationId, m.MessageId)
 	if err != nil {
-		t.Fatalf("upload %s: %v", name, err)
+		t.Fatalf("read the message with its file: %v", err)
 	}
-	return a
+	if len(read.Attachments) != 1 {
+		t.Fatalf("no file in the message: %+v", read)
+	}
+	return read.Attachments[0]
 }
 
 func answer(text string) func(stubRequest) stubAnswer {
@@ -109,14 +118,14 @@ func answer(text string) func(stubRequest) stubAnswer {
 func TestAgentReadsAttachedFiles(t *testing.T) {
 	llm.use(answer("read it"))
 	conv := newTantoConversation(t)
-	a := mustUpload(t, conv, "test2.txt", "text/plain", []byte("how many network devices are there\n"))
+	a := attachment("test2.txt", "text/plain", []byte("how many network devices are there\n"))
 	req, _ := askAndWait(t, conv, "can you read the attached file?", 1, a)
 	want := "can you read the attached file?\n\n[Attached file \"test2.txt\"]\nhow many network devices are there\n\n" +
 		"[End of attached file \"test2.txt\"]"
 	if !strings.Contains(req.userTexts(), want) {
 		t.Fatalf("the LLM got:\n%s\nwant it to contain\n%s", req.userTexts(), want)
 	}
-	only := mustUpload(t, conv, "q.txt", "text/plain", []byte("how many GPUs?"))
+	only := attachment("q.txt", "text/plain", []byte("how many GPUs?"))
 	req, _ = askAndWait(t, conv, "", 3, only)
 	if !strings.Contains(req.userTexts(), "[Attached file \"q.txt\"]\nhow many GPUs?") {
 		t.Fatalf("an attachment-only message did not reach the LLM:\n%s", req.userTexts())
@@ -127,14 +136,18 @@ func TestAgentReadsAttachedFiles(t *testing.T) {
 func TestAgentNamesUnreadableFiles(t *testing.T) {
 	llm.use(answer("noted"))
 	conv := newTantoConversation(t)
-	png := mustUpload(t, conv, "img.png", "image/png", []byte{0x89, 'P', 'N', 'G', 0, 0, 1})
-	gone := &l8ai.ChatAttachment{AttachmentId: "gone", StoragePath: "/no/such/gone.txt", FileName: "gone.txt", MimeType: "text/plain"}
-	nopath := &l8ai.ChatAttachment{AttachmentId: "nopath", FileName: "nopath"}
-	req, _ := askAndWait(t, conv, "see files", 1, png, gone, nopath)
+	askAndWait(t, conv, "first file", 1, attachment("gone.txt", "text/plain", []byte("lost")))
+	sent := messages(env.read(aicommon.ChatMsgService, msgQuery(conv, " and seq<2", "limit 1 page 0"), sessionOp))
+	if len(sent) != 1 || len(sent[0].Attachments) != 1 {
+		t.Fatalf("the message with the file: %+v", sent)
+	}
+	if err := os.Remove(sent[0].Attachments[0].StoragePath); err != nil {
+		t.Fatalf("remove the stored file: %v", err)
+	}
+	req, _ := askAndWait(t, conv, "see file", 3, attachment("img.png", "image/png", []byte{0x89, 'P', 'N', 'G', 0, 0, 1}))
 	for _, want := range []string{
 		`[Attached file "img.png" (image/png, 7 bytes) is not a text file; its content cannot be read]`,
 		`[Attached file "gone.txt" could not be read: `,
-		`[Attached file "nopath" could not be read: it has no storage path]`,
 	} {
 		if !strings.Contains(req.userTexts(), want) {
 			t.Fatalf("missing %q in\n%s", want, req.userTexts())
@@ -157,11 +170,11 @@ func TestAgentCutsLargeFilesNewestFirst(t *testing.T) {
 		}
 		return stubAnswer{Text: "read"}
 	})
-	old := mustUpload(t, conv, "old.txt", "text/plain", big)
+	old := attachment("old.txt", "text/plain", big)
 	askAndWait(t, conv, "first", 1, old)
 	files := make([]*l8ai.ChatAttachment, 0)
 	for _, n := range []string{"1", "2", "3", "4", "5"} {
-		files = append(files, mustUpload(t, conv, n, "text/plain", big))
+		files = append(files, attachment(n, "text/plain", big))
 	}
 	req, _ := askAndWait(t, conv, "second", 3, files...)
 	texts := req.userTexts()
@@ -199,10 +212,7 @@ func TestAgentMasksFreeTextAndRestoresFiles(t *testing.T) {
 	if len(reply.Attachments) != 1 {
 		t.Fatalf("no file in Tanto's reply: %+v", reply)
 	}
-	data, err := env.download(sessionOp, reply.Attachments[0].StoragePath)
-	if err != nil {
-		t.Fatalf("download the file: %v", err)
-	}
+	data := fileOf(t, reply).Content
 	if !strings.Contains(string(data), "pay $1,200.00 to a@x.com") {
 		t.Fatalf("the file does not carry the values the user reads: %q", string(data))
 	}
@@ -373,10 +383,7 @@ func csvRows(t *testing.T, reply *l8ai.ChatMessage) (string, [][]string) {
 	if len(reply.Attachments) != 1 {
 		t.Fatalf("no file in Tanto's reply: %+v", reply)
 	}
-	data, err := env.download(sessionOp, reply.Attachments[0].StoragePath)
-	if err != nil {
-		t.Fatalf("download the CSV: %v", err)
-	}
+	data := fileOf(t, reply).Content
 	rows, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
 	if err != nil {
 		t.Fatalf("the CSV does not parse: %v\n%s", err, data)

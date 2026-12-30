@@ -19,52 +19,46 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	aicommon "github.com/saichler/l8ai/go/ai/common"
 	"github.com/saichler/l8ai/go/types/l8ai"
-	"github.com/saichler/l8types/go/ifs"
-	"github.com/saichler/l8types/go/types/l8api"
 )
 
-// Files attached to the users' messages are read through the FileStore
-// service, as the user, and their text is put into the message the model
-// sees. These caps keep a turn's context bounded.
+// Files attached to the users' messages are read with their message, as the
+// user, and their text is put into the message the model sees. These caps keep
+// a turn's context bounded.
 const (
-	fileStoreService   = "FileStore"
-	fileStoreArea      = byte(0)
 	maxAttachmentBytes = 64 * 1024  // one file
 	maxAttachmentTotal = 256 * 1024 // all the files of a turn's messages
 )
 
-// downloadFunc returns a stored file's bytes.
-type downloadFunc func(storagePath, aaaId string) ([]byte, error)
+// filesFunc returns a message's attachments with the content of the files.
+type filesFunc func(m *l8ai.ChatMessage, aaaId string) ([]*l8ai.ChatAttachment, error)
 
-// download reads a file from the FileStore service, as the user.
-func (this *Agent) download(storagePath, aaaId string) ([]byte, error) {
-	data, err := this.readFile(storagePath, aaaId)
+// messageFiles reads a message's files: a read of one message by its ID
+// returns it with the content of its files.
+func (this *Agent) messageFiles(m *l8ai.ChatMessage, aaaId string) ([]*l8ai.ChatAttachment, error) {
+	files, err := this.readFiles(m, aaaId)
 	if err != nil {
-		this.vnic.Resources().Logger().Warning("ChatAgent: attachment ", storagePath, " not read: ", err.Error())
+		this.vnic.Resources().Logger().Warning("ChatAgent: files of message ", m.MessageId, " not read: ", err.Error())
 	}
-	return data, err
+	return files, err
 }
 
-func (this *Agent) readFile(storagePath, aaaId string) ([]byte, error) {
-	resp := this.vnic.ProximityRequest(fileStoreService, fileStoreArea, ifs.PUT,
-		&l8api.L8FileDownloadRequest{StoragePath: storagePath}, this.settings.Chat.ReadTimeoutSeconds, aaaId)
-	if resp == nil {
-		return nil, errors.New("no response from the file store")
+func (this *Agent) readFiles(m *l8ai.ChatMessage, aaaId string) ([]*l8ai.ChatAttachment, error) {
+	elems, err := this.routerGet(aicommon.ChatMsgService, "select * from ChatMessage where conversationId="+
+		m.ConversationId+" and messageId="+m.MessageId, aaaId)
+	if err != nil {
+		return nil, err
 	}
-	if resp.Error() != nil {
-		return nil, resp.Error()
+	for _, e := range elems {
+		if read, ok := e.(*l8ai.ChatMessage); ok && read != nil && read.MessageId == m.MessageId {
+			return read.Attachments, nil
+		}
 	}
-	file, ok := resp.Element().(*l8api.L8FileDownloadResponse)
-	if !ok || file == nil {
-		return nil, errors.New("unexpected file store response")
-	}
-	return file.FileData, nil
+	return nil, errors.New("message " + m.MessageId + " not found")
 }
 
 // inlineAttachments puts the text of the files attached to the users'
@@ -72,7 +66,7 @@ func (this *Agent) readFile(storagePath, aaaId string) ([]byte, error) {
 // [Attached file "name"] and [End of attached file "name"]. A file that is
 // not text, cannot be read or does not fit is named with the reason instead.
 // The newest messages are read first, so their files fit the cap.
-func inlineAttachments(tail []*l8ai.ChatMessage, aaaId string, download downloadFunc) {
+func inlineAttachments(tail []*l8ai.ChatMessage, aaaId string, read filesFunc) {
 	budget := maxAttachmentTotal
 	for i := len(tail) - 1; i >= 0; i-- {
 		m := tail[i]
@@ -83,27 +77,29 @@ func inlineAttachments(tail []*l8ai.ChatMessage, aaaId string, download download
 		if strings.TrimSpace(m.Body) != "" {
 			parts = append(parts, m.Body)
 		}
-		for _, a := range m.Attachments {
+		files := m.Attachments
+		var err error
+		if budget > 0 {
+			if files, err = read(m, aaaId); err != nil {
+				files = m.Attachments
+			}
+		}
+		for _, a := range files {
 			if a != nil {
-				parts = append(parts, attachmentText(a, aaaId, download, &budget))
+				parts = append(parts, attachmentText(a, err, &budget))
 			}
 		}
 		m.Body = strings.Join(parts, "\n\n")
 	}
 }
 
-func attachmentText(a *l8ai.ChatAttachment, aaaId string, download downloadFunc, budget *int) string {
-	name := a.FileName
-	if name == "" {
-		name = filepath.Base(a.StoragePath)
-	}
+// attachmentText is the text of one file; err says why its message's files
+// could not be read.
+func attachmentText(a *l8ai.ChatAttachment, err error, budget *int) string {
+	name, data := a.FileName, a.Content
 	if *budget <= 0 {
 		return fmt.Sprintf("[Attached file %q: not read, the attached files of this conversation are too large]", name)
 	}
-	if a.StoragePath == "" {
-		return fmt.Sprintf("[Attached file %q could not be read: it has no storage path]", name)
-	}
-	data, err := download(a.StoragePath, aaaId)
 	if err != nil {
 		return fmt.Sprintf("[Attached file %q could not be read: %s]", name, err.Error())
 	}

@@ -43,6 +43,8 @@ const ormReadPage = 500
 // A read with Register subscribes the client component to the conversation's
 // new messages; an unregister (e.g. sent when the browser's websocket
 // closes) carries no conversation, removes the subscription and reads nothing.
+// A read with a messageId criteria returns that one message with the content
+// of its files; every other read returns messages without it.
 func (this *messageStore) getMessage(pb ifs.IElements, vnic ifs.IVNic, msg *ifs.Message) (resp ifs.IElements) {
 	defer guard(vnic, &resp)
 	if !this.inst.fromRouter(msg) {
@@ -82,6 +84,16 @@ func (this *messageStore) getMessage(pb ifs.IElements, vnic ifs.IVNic, msg *ifs.
 	c.mtx.Unlock()
 	if err != nil {
 		return object.NewError(err.Error())
+	}
+	if messageId, ok := aicommon.CriteriaValue(q, "messageId", "="); ok && messageId != "" {
+		m, err := this.messageWithFiles(c, conversationId, messageId)
+		if err != nil {
+			return object.NewError(err.Error())
+		}
+		if m == nil {
+			return object.NewError("chat: message " + messageId + " not found")
+		}
+		return object.NewQueryResult([]interface{}{m}, nil)
 	}
 	if q.AAAId() != "" && q.Register() == l8api.L8Register_L8_REGISTER_REGISTER {
 		latest := q.Page() == 0 && !bounds.hasBefore

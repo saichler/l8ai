@@ -32,7 +32,6 @@ import (
 	"github.com/saichler/l8services/go/services/csvexport"
 	"github.com/saichler/l8services/go/services/filestore"
 	"github.com/saichler/l8types/go/ifs"
-	"github.com/saichler/l8types/go/types/l8api"
 )
 
 // The "local" LLM profile of the probler security configuration points at
@@ -205,7 +204,8 @@ func toolCall(name string, args map[string]interface{}) stubToolCall {
 	return call
 }
 
-// startAgent starts the stub LLM, a FileStore, a CsvExport and a ChatAgent on the topology.
+// startAgent starts the stub LLM, a CsvExport and a ChatAgent on the topology.
+// No node serves the FileStore service: the chat stores its files itself.
 func (this *chatEnv) startAgent(cfg *aicommon.ChatConfig) {
 	llm.serve(stubMain)
 	llm.serve(stubFallback)
@@ -215,7 +215,6 @@ func (this *chatEnv) startAgent(cfg *aicommon.ChatConfig) {
 	}
 	executor.RegisterFileTypes(this.client.Resources().Registry())
 	filestore.SetStorageRoot(dir)
-	filestore.Activate(topo.VnicByVnetNum(3, 3))
 	// As in probler, the CsvExport node knows the models it exports.
 	registerTestTypes(topo.VnicByVnetNum(3, 3).Resources())
 	csvexport.Activate(topo.VnicByVnetNum(3, 3))
@@ -260,35 +259,25 @@ func (this *chatEnv) waitForTanto(aaaId, conversationId string, after int64, tim
 	return nil
 }
 
-// upload stores a file through the FileStore service as the user and returns
-// the attachment a message carries for it.
-func (this *chatEnv) upload(aaaId, conversationId, name, mimeType string, data []byte) (*l8ai.ChatAttachment, error) {
-	resp := this.client.ProximityRequest(filestore.ServiceName, filestore.ServiceArea, ifs.POST,
-		&l8api.L8FileUploadRequest{FileName: name, MimeType: mimeType, FileData: data, DocumentId: conversationId,
-			Version: 1}, requestTimeout, aaaId)
-	if failed(resp) {
-		return nil, errors.New(errOf(resp))
-	}
-	up, ok := resp.Element().(*l8api.L8FileUploadResponse)
-	if !ok || up == nil || up.StoragePath == "" {
-		return nil, errors.New("unexpected file store response")
-	}
-	return &l8ai.ChatAttachment{AttachmentId: uuid.NewString(), StoragePath: up.StoragePath, FileName: name,
-		FileSize: int64(len(data)), MimeType: mimeType}, nil
+// attachment is a file as the browser sends it: its content is in the message.
+func attachment(name, mimeType string, data []byte) *l8ai.ChatAttachment {
+	return &l8ai.ChatAttachment{AttachmentId: uuid.NewString(), FileName: name, FileSize: int64(len(data)),
+		MimeType: mimeType, Content: data}
 }
 
-// download reads a file through the FileStore service as the user.
-func (this *chatEnv) download(aaaId, storagePath string) ([]byte, error) {
-	resp := this.client.ProximityRequest(filestore.ServiceName, filestore.ServiceArea, ifs.PUT,
-		&l8api.L8FileDownloadRequest{StoragePath: storagePath}, requestTimeout, aaaId)
+// readMessage reads one message by its ID: the read that returns the content
+// of its files.
+func (this *chatEnv) readMessage(aaaId, conversationId, messageId string) (*l8ai.ChatMessage, error) {
+	resp := this.read(aicommon.ChatMsgService, "select * from ChatMessage where conversationId="+conversationId+
+		" and messageId="+messageId, aaaId)
 	if failed(resp) {
 		return nil, errors.New(errOf(resp))
 	}
-	file, ok := resp.Element().(*l8api.L8FileDownloadResponse)
-	if !ok || file == nil {
-		return nil, errors.New("unexpected file store response")
+	list := messages(resp)
+	if len(list) != 1 {
+		return nil, errors.New("expected one message")
 	}
-	return file.FileData, nil
+	return list[0], nil
 }
 
 // userTexts returns the content of every user message of the request.

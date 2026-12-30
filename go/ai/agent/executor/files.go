@@ -32,11 +32,9 @@ import (
 	"github.com/saichler/l8types/go/types/l8api"
 )
 
-// Files Tanto makes are stored through the FileStore service as the user,
-// like a file the user attaches, and attached to Tanto's answer.
+// Files Tanto makes travel in its answer, like a file the user attaches: the
+// chat instance that owns the conversation stores them.
 const (
-	fileStoreService    = "FileStore"
-	fileStoreArea       = byte(0)
 	csvExportService    = "CsvExport"
 	csvExportArea       = byte(0)
 	maxFileBytes        = 5 * 1024 * 1024 // the file store's limit
@@ -50,13 +48,9 @@ var (
 	fileNameRe    = regexp.MustCompile(`[^A-Za-z0-9._ -]+`)
 )
 
-// RegisterFileTypes registers the FileStore and CsvExport messages the agent
-// sends and decodes.
+// RegisterFileTypes registers the CsvExport messages the agent sends and
+// decodes.
 func RegisterFileTypes(registry ifs.IRegistry) {
-	registry.Register(&l8api.L8FileUploadRequest{})
-	registry.Register(&l8api.L8FileUploadResponse{})
-	registry.Register(&l8api.L8FileDownloadRequest{})
-	registry.Register(&l8api.L8FileDownloadResponse{})
 	registry.Register(&l8api.L8CsvExportRequest{})
 	registry.Register(&l8api.L8CsvExportResponse{})
 }
@@ -106,7 +100,7 @@ func (this *Executor) exportCSV(args map[string]interface{}, call *Call) (string
 
 	header, _ := csv.NewReader(strings.NewReader(out.CsvData)).Read()
 	name := fileName(stringArg(args, "file_name"), entry.Model, ".csv")
-	file, err := this.store(name, "text/csv", []byte(out.CsvData), call)
+	file, err := attach(name, "text/csv", []byte(out.CsvData), call)
 	if err != nil {
 		return "", "", err
 	}
@@ -122,7 +116,7 @@ func (this *Executor) createFile(args map[string]interface{}, call *Call) (strin
 		return "", "", errors.New("create_file needs 'content'")
 	}
 	name := fileName(stringArg(args, "file_name"), "file", ".txt")
-	file, err := this.store(name, mimeOf(name), []byte(content), call)
+	file, err := attach(name, mimeOf(name), []byte(content), call)
 	if err != nil {
 		return "", "", err
 	}
@@ -130,31 +124,16 @@ func (this *Executor) createFile(args map[string]interface{}, call *Call) (strin
 	return string(out), "", nil
 }
 
-// store saves a file through the FileStore service as the user and adds it to
-// the turn's attachments.
-func (this *Executor) store(name, mimeType string, data []byte, call *Call) (*l8ai.ChatAttachment, error) {
+// attach adds a file, with its content, to the turn's attachments.
+func attach(name, mimeType string, data []byte, call *Call) (*l8ai.ChatAttachment, error) {
 	if len(data) > maxFileBytes {
 		return nil, fmt.Errorf("the file is %d bytes, over the %d bytes limit; select fewer records or columns",
 			len(data), maxFileBytes)
 	}
-	req := &l8api.L8FileUploadRequest{FileName: name, MimeType: mimeType, FileData: data,
-		DocumentId: call.ConversationId, Version: 1}
-	resp := this.vnic.ProximityRequest(fileStoreService, fileStoreArea, ifs.POST, req, this.timeout, call.AaaId)
-	if resp == nil {
-		return nil, errors.New("no response from the file store")
-	}
-	if resp.Error() != nil {
-		return nil, resp.Error()
-	}
-	up, ok := resp.Element().(*l8api.L8FileUploadResponse)
-	if !ok || up == nil || up.StoragePath == "" {
-		return nil, errors.New("unexpected file store response")
-	}
 	call.files++
 	a := &l8ai.ChatAttachment{
 		AttachmentId: aicommon.DeterministicID("file|" + call.TurnId + "|" + strconv.Itoa(call.files)),
-		StoragePath:  up.StoragePath, FileName: name, FileSize: int64(len(data)), MimeType: mimeType,
-		Checksum: up.Checksum}
+		FileName:     name, FileSize: int64(len(data)), MimeType: mimeType, Content: data}
 	call.Files = append(call.Files, a)
 	return a, nil
 }

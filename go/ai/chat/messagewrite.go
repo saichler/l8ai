@@ -93,6 +93,9 @@ func (this *messageStore) postUserMessage(m *l8ai.ChatMessage, msg *ifs.Message)
 	}
 	m = cloneMessage(m)
 	m.SenderId = userId
+	if err := this.storeFiles(m); err != nil {
+		return err
+	}
 	m.SentAt = time.Now().Unix()
 	m.TokenCount = 0
 	m.AgentTurnId = ""
@@ -132,6 +135,9 @@ func (this *messageStore) postAgentMessage(m *l8ai.ChatMessage) error {
 	}
 	m = cloneMessage(m)
 	m.SenderId = aicommon.TantoUserId
+	if err := this.storeFiles(m); err != nil {
+		return err
+	}
 	m.SentAt = time.Now().Unix()
 	this.publishMessage(c, m)
 	this.inst.endTurn(c, l8ai.ChatAgentState_CHAT_AGENT_STATE_IDLE)

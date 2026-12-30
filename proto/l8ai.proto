@@ -62,14 +62,18 @@ message ChatMember {
   int64 joined_at = 3;
 }
 
-// Child of ChatMessage: a file stored in FileStore (storage_path only, no bytes).
+// Child of ChatMessage: a file sent with the message. content is transport only:
+// the chat instance stores the file on its own disk, sets storage_path and strips
+// content before the message reaches its memory, a push or chat-orm. A read of one
+// message by its messageId returns content again.
 message ChatAttachment {
   string attachment_id = 1;
-  string storage_path = 2;
+  string storage_path = 2;           // set by the chat instance
   string file_name = 3;
   int64 file_size = 4;
   string mime_type = 5;
   string checksum = 6;
+  bytes content = 7 [(l8reflect.operational) = true];   // transport only, never persisted
 }
 
 // ─── Prime Objects ───

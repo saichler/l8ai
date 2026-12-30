@@ -94,7 +94,7 @@ func (this *Agent) run(t *l8ai.ChatAgentTurn, source, aaaId string) {
 		return
 	}
 	r.tail = convctx.Tail(messages)
-	inlineAttachments(r.tail, aaaId, this.download)
+	inlineAttachments(r.tail, aaaId, this.messageFiles)
 	r.masker = masking.NewMasker(this.masks, this.secret, t.ConversationId)
 	r.masker.UseCache(this.masked)
 

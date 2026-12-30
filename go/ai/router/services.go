@@ -16,10 +16,12 @@
 package router
 
 import (
+	"fmt"
 	"sort"
 
 	aicommon "github.com/saichler/l8ai/go/ai/common"
 	"github.com/saichler/l8ai/go/types/l8ai"
+	"github.com/saichler/l8services/go/services/filestore"
 	"github.com/saichler/l8srlz/go/serialize/object"
 	"github.com/saichler/l8types/go/ifs"
 	"github.com/saichler/l8types/go/types/l8api"
@@ -37,6 +39,9 @@ func (this *msgRoute) PostMessage(pb ifs.IElements, vnic ifs.IVNic, msg *ifs.Mes
 	resp = accepted()
 	for _, e := range pb.Elements() {
 		if m, ok := e.(*l8ai.ChatMessage); ok && m != nil {
+			if err := checkFiles(m); err != nil {
+				return object.NewError(err.Error())
+			}
 			resp = this.r.routeWrite(aicommon.ChatMsgService, aicommon.ChatShMsgService, ifs.POST,
 				m.ConversationId, m, msg, false)
 			if resp != nil && resp.Error() != nil {
@@ -45,6 +50,25 @@ func (this *msgRoute) PostMessage(pb ifs.IElements, vnic ifs.IVNic, msg *ifs.Mes
 		}
 	}
 	return resp
+}
+
+// checkFiles refuses a message with a file that the owner can't store. The
+// sender is answered before the owner has the message, so the error has to
+// come from here.
+func checkFiles(m *l8ai.ChatMessage) error {
+	for _, a := range m.Attachments {
+		if a == nil {
+			continue
+		}
+		if len(a.Content) == 0 {
+			return fmt.Errorf("router: file %q has no content", a.FileName)
+		}
+		if len(a.Content) > filestore.MaxFileSize {
+			return fmt.Errorf("router: file %q is %d bytes, over the %d bytes limit", a.FileName,
+				len(a.Content), filestore.MaxFileSize)
+		}
+	}
+	return nil
 }
 
 func (this *msgRoute) PatchMessage(pb ifs.IElements, vnic ifs.IVNic, msg *ifs.Message) ifs.IElements {
